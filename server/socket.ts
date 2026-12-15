@@ -88,7 +88,11 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
   function trackPlayerSocket(socket: Socket, identity: SocketIdentity): void {
     const previous = socketIdentity.get(socket.id);
     if (previous) {
-      connectedPlayerSockets.get(previous.playerId)?.delete(socket.id);
+      const prevSet = connectedPlayerSockets.get(previous.playerId);
+      prevSet?.delete(socket.id);
+      if (prevSet && prevSet.size === 0) {
+        connectedPlayerSockets.delete(previous.playerId);
+      }
     }
     socketIdentity.set(socket.id, identity);
     let set = connectedPlayerSockets.get(identity.playerId);
@@ -109,6 +113,21 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
       if (set.size === 0) connectedPlayerSockets.delete(identity.playerId);
     }
     return identity.roomCode;
+  }
+
+  function leaveCurrentRooms(socket: Socket): void {
+    const previousRoom = untrackSocket(socket);
+    for (const roomName of socket.rooms) {
+      if (roomName !== socket.id) {
+        socket.leave(roomName);
+      }
+    }
+    if (previousRoom) {
+      const snapshot = buildSnapshot(previousRoom);
+      if (snapshot) {
+        io.to(previousRoom).emit('room:state', snapshot);
+      }
+    }
   }
 
   function verifyHost(roomCodeRaw: unknown, hostPinRaw: unknown) {
@@ -144,6 +163,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
           code = generateRoomCode(() => randomInt(0, 1_000_000) / 1_000_000);
         }
 
+        leaveCurrentRooms(socket);
         store.createRoom(code, hostPin, winPattern);
         socket.join(code);
         const snapshot = buildSnapshot(code)!;
@@ -163,6 +183,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
           ack?.({ ok: false, error: auth.error });
           return;
         }
+        leaveCurrentRooms(socket);
         socket.join(auth.room.code);
         ack?.({ ok: true, data: buildSnapshot(auth.room.code)! });
       },
@@ -203,6 +224,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         const card = generateCard(() => randomInt(0, 1_000_000) / 1_000_000);
         const player = store.upsertPlayer(room.code, token, name, card);
 
+        leaveCurrentRooms(socket);
         socket.join(room.code);
         trackPlayerSocket(socket, {
           roomCode: room.code,
@@ -393,6 +415,11 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         ack?.({ ok: true, data: broadcast });
       },
     );
+
+    socket.on('room:leave', (_payload: unknown, ack?: (res: ActionResult) => void) => {
+      leaveCurrentRooms(socket);
+      ack?.({ ok: true });
+    });
 
     socket.on('disconnect', () => {
       const roomCode = untrackSocket(socket);

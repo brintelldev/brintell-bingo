@@ -25,10 +25,14 @@ export class BingoStage3D {
   private readonly featuredMaterial: THREE.MeshPhysicalMaterial;
   private featuredTexture: THREE.CanvasTexture | null = null;
   private readonly confettiGroup: THREE.Group;
+  private confettiGeo: THREE.BoxGeometry | null = null;
+  private confettiMaterials: THREE.MeshStandardMaterial[] = [];
   private confettiPieces: ConfettiPiece[] = [];
   private readonly accentLight: THREE.PointLight;
   private readonly resizeObserver: ResizeObserver;
   private readonly animState = { spinBoost: 1 };
+  private drawTimeline: gsap.core.Timeline | null = null;
+  private isDrawing = false;
   private rafId = 0;
   private elapsed = 0;
   private lastTime = 0;
@@ -40,10 +44,12 @@ export class BingoStage3D {
     }
     try {
       const canvas = document.createElement('canvas');
-      return Boolean(
-        window.WebGLRenderingContext &&
-          (canvas.getContext('webgl2') || canvas.getContext('webgl')),
-      );
+      const gl = window.WebGLRenderingContext
+        ? canvas.getContext('webgl2') || canvas.getContext('webgl')
+        : null;
+      if (!gl) return false;
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return true;
     } catch {
       return false;
     }
@@ -233,6 +239,10 @@ export class BingoStage3D {
 
   setCurrentBall(ballNumber: number | null): void {
     if (this.disposed) return;
+    this.drawTimeline?.kill();
+    this.drawTimeline = null;
+    this.isDrawing = false;
+
     if (ballNumber === null) {
       this.featuredBall.visible = false;
       this.accentLight.color.set('#00D4FF');
@@ -252,6 +262,7 @@ export class BingoStage3D {
     this.applyBallTexture(ballNumber);
     this.featuredBall.visible = true;
 
+    this.drawTimeline?.kill();
     gsap.killTweensOf(this.animState);
     gsap.killTweensOf(this.camera.position);
     gsap.killTweensOf(this.featuredBall.scale);
@@ -260,8 +271,15 @@ export class BingoStage3D {
     gsap.killTweensOf(this.shockwave.scale);
     gsap.killTweensOf(this.shockwave.material);
 
+    this.isDrawing = true;
     const baseZ = this.compact ? 6.2 : 6.8;
-    const tl = gsap.timeline();
+    const tl = gsap.timeline({
+      onComplete: () => {
+        this.isDrawing = false;
+        this.drawTimeline = null;
+      },
+    });
+    this.drawTimeline = tl;
 
     // 1. Energize the Brintell Data Core
     tl.to(this.animState, { spinBoost: 7.5, duration: 0.42, ease: 'power2.in' }, 0)
@@ -309,16 +327,21 @@ export class BingoStage3D {
     this.clearConfetti();
     const palette = ['#00D4FF', '#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#F8FAFC'];
     const pieceGeo = new THREE.BoxGeometry(0.14, 0.08, 0.02);
+    this.confettiGeo = pieceGeo;
+    this.confettiMaterials = palette.map(
+      (color) =>
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.45,
+          metalness: 0.6,
+          roughness: 0.2,
+        }),
+    );
     const count = this.compact ? 65 : 130;
 
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: palette[i % palette.length],
-        emissive: palette[i % palette.length],
-        emissiveIntensity: 0.45,
-        metalness: 0.6,
-        roughness: 0.2,
-      });
+      const mat = this.confettiMaterials[i % this.confettiMaterials.length];
       const mesh = new THREE.Mesh(pieceGeo, mat);
       mesh.position.set(0, 0, 1.5);
 
@@ -343,12 +366,14 @@ export class BingoStage3D {
   private clearConfetti(): void {
     for (const piece of this.confettiPieces) {
       this.confettiGroup.remove(piece.mesh);
-      (piece.mesh.material as THREE.Material).dispose();
-    }
-    if (this.confettiPieces.length > 0) {
-      this.confettiPieces[0].mesh.geometry.dispose();
     }
     this.confettiPieces = [];
+    this.confettiGeo?.dispose();
+    this.confettiGeo = null;
+    for (const mat of this.confettiMaterials) {
+      mat.dispose();
+    }
+    this.confettiMaterials = [];
   }
 
   resize(): void {
@@ -389,7 +414,7 @@ export class BingoStage3D {
     this.particles.rotation.y -= dt * 0.05;
     this.particles.rotation.x += dt * 0.02;
 
-    if (this.featuredBall.visible) {
+    if (this.featuredBall.visible && !this.isDrawing) {
       this.featuredBall.position.y = Math.sin(this.elapsed * 2.2) * 0.07;
       this.featuredBall.rotation.y = Math.sin(this.elapsed * 1.1) * 0.28;
     }
@@ -405,9 +430,11 @@ export class BingoStage3D {
         p.mesh.rotation.z += p.spin.z * dt;
         if (p.life <= 0) {
           this.confettiGroup.remove(p.mesh);
-          (p.mesh.material as THREE.Material).dispose();
           this.confettiPieces.splice(i, 1);
         }
+      }
+      if (this.confettiPieces.length === 0) {
+        this.clearConfetti();
       }
     }
 
@@ -421,6 +448,8 @@ export class BingoStage3D {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
 
+    this.drawTimeline?.kill();
+    this.drawTimeline = null;
     gsap.killTweensOf(this.animState);
     gsap.killTweensOf(this.camera.position);
     gsap.killTweensOf(this.featuredBall.scale);

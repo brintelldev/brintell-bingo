@@ -14,6 +14,7 @@ import type {
 import { soundEngine } from '../engine3d/audio.js';
 
 const STORAGE_KEY = 'brintell_bingo_session_v1';
+const ACK_TIMEOUT_MS = 8000;
 
 interface SavedSession {
   role: 'host' | 'player';
@@ -46,9 +47,21 @@ function saveSession(session: SavedSession | null): void {
   }
 }
 
+function getRoomCodeFromUrl(): string {
+  try {
+    return (new URLSearchParams(window.location.search).get('room') || '')
+      .trim()
+      .toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
 export function useBingoSocket() {
   const socketRef = useRef<Socket | null>(null);
   const sessionRef = useRef<SavedSession | null>(loadSession());
+  const roomRef = useRef<RoomSnapshot | null>(null);
+  const markedNumbersRef = useRef<number[]>([]);
 
   const [connected, setConnected] = useState(false);
   const [role, setRole] = useState<'lobby' | 'host' | 'player'>('lobby');
@@ -72,28 +85,59 @@ export function useBingoSocket() {
           resolve({ ok: false, error: 'Sem conexão com o servidor.' });
           return;
         }
-        socket.emit(event, payload, (res: ActionResult<T>) => resolve(res));
+        socket.timeout(ACK_TIMEOUT_MS).emit(
+          event,
+          payload,
+          (err: Error | null, res: ActionResult<T>) => {
+            if (err) {
+              resolve({ ok: false, error: 'Tempo esgotado ao falar com o servidor.' });
+              return;
+            }
+            resolve(res);
+          },
+        );
       }),
     [],
   );
 
+  const resetLocalState = useCallback(() => {
+    sessionRef.current = null;
+    roomRef.current = null;
+    markedNumbersRef.current = [];
+    saveSession(null);
+    setRole('lobby');
+    setRoom(null);
+    setHostPin('');
+    setPlayerId('');
+    setPlayerName('');
+    setPlayerCard(null);
+    setMarkedNumbers([]);
+    setDrawPulseKey(0);
+    setCelebrationKey(0);
+    setActiveWinner(null);
+  }, []);
+
   const applyRoomUpdate = useCallback((nextRoom: RoomSnapshot) => {
-    setRoom((prev) => {
-      if (prev && prev.round !== nextRoom.round) {
-        setMarkedNumbers([]);
-        setActiveWinner(null);
-        if (sessionRef.current) {
-          const updated: SavedSession = {
-            ...sessionRef.current,
-            markedNumbers: [],
-            round: nextRoom.round,
-          };
-          sessionRef.current = updated;
-          saveSession(updated);
-        }
+    const prev = roomRef.current;
+    // Ignore broadcasts from rooms we are no longer participating in
+    if (prev && prev.code !== nextRoom.code) return;
+
+    if (prev && prev.round !== nextRoom.round) {
+      markedNumbersRef.current = [];
+      setMarkedNumbers([]);
+      setActiveWinner(null);
+      if (sessionRef.current) {
+        const updated: SavedSession = {
+          ...sessionRef.current,
+          markedNumbers: [],
+          round: nextRoom.round,
+        };
+        sessionRef.current = updated;
+        saveSession(updated);
       }
-      return nextRoom;
-    });
+    }
+    roomRef.current = nextRoom;
+    setRoom(nextRoom);
   }, []);
 
   useEffect(() => {
@@ -103,49 +147,74 @@ export function useBingoSocket() {
     });
     socketRef.current = socket;
 
-    const restoreSavedSession = async () => {
+    const restoreSavedSession = () => {
       const saved = sessionRef.current;
       if (!saved) return;
 
+      // Respect QR code ?room=CODE if it points to a different room than stale localStorage
+      const urlRoom = getRoomCodeFromUrl();
+      if (urlRoom && urlRoom !== saved.roomCode) {
+        return;
+      }
+
       if (saved.role === 'host' && saved.hostPin) {
-        socket.emit(
+        socket.timeout(ACK_TIMEOUT_MS).emit(
           'host:auth',
           { roomCode: saved.roomCode, hostPin: saved.hostPin },
-          (res: ActionResult<RoomSnapshot>) => {
-            if (res.ok && res.data) {
+          (err: Error | null, res: ActionResult<RoomSnapshot>) => {
+            if (!err && res?.ok && res.data) {
+              const roundChanged = saved.round !== res.data.round;
+              roomRef.current = res.data;
               setRole('host');
               setHostPin(saved.hostPin!);
               setRoom(res.data);
-            } else {
-              sessionRef.current = null;
-              saveSession(null);
+              if (roundChanged) {
+                setActiveWinner(null);
+                const updated: SavedSession = { ...saved, round: res.data.round };
+                sessionRef.current = updated;
+                saveSession(updated);
+              }
+            } else if (!err) {
+              resetLocalState();
             }
           },
         );
       } else if (saved.role === 'player' && saved.playerToken && saved.playerName) {
-        socket.emit(
+        socket.timeout(ACK_TIMEOUT_MS).emit(
           'room:join',
           {
             roomCode: saved.roomCode,
             name: saved.playerName,
             playerToken: saved.playerToken,
           },
-          (res: ActionResult<JoinRoomResponse>) => {
-            if (res.ok && res.data) {
-              setRole('player');
-              setRoom(res.data.room);
-              setPlayerId(res.data.playerId);
-              setPlayerName(res.data.playerName);
-              setPlayerCard(res.data.card);
+          (err: Error | null, res: ActionResult<JoinRoomResponse>) => {
+            if (!err && res?.ok && res.data) {
               const sameRound = saved.round === res.data.room.round;
               const drawnSet = new Set(res.data.room.drawnNumbers);
               const restoredMarks = sameRound
                 ? (saved.markedNumbers || []).filter((n) => drawnSet.has(n))
                 : [];
+
+              roomRef.current = res.data.room;
+              markedNumbersRef.current = restoredMarks;
+              setRole('player');
+              setRoom(res.data.room);
+              setPlayerId(res.data.playerId);
+              setPlayerName(res.data.playerName);
+              setPlayerCard(res.data.card);
               setMarkedNumbers(restoredMarks);
-            } else {
-              sessionRef.current = null;
-              saveSession(null);
+              if (!sameRound) {
+                setActiveWinner(null);
+                const updated: SavedSession = {
+                  ...saved,
+                  markedNumbers: [],
+                  round: res.data.room.round,
+                };
+                sessionRef.current = updated;
+                saveSession(updated);
+              }
+            } else if (!err) {
+              resetLocalState();
             }
           },
         );
@@ -154,7 +223,7 @@ export function useBingoSocket() {
 
     socket.on('connect', () => {
       setConnected(true);
-      void restoreSavedSession();
+      restoreSavedSession();
     });
 
     socket.on('disconnect', () => {
@@ -162,10 +231,12 @@ export function useBingoSocket() {
     });
 
     socket.on('room:state', (snapshot: RoomSnapshot) => {
+      if (!roomRef.current) return;
       applyRoomUpdate(snapshot);
     });
 
     socket.on('ball:drawn', (payload: BallDrawnPayload) => {
+      if (!roomRef.current || roomRef.current.code !== payload.room.code) return;
       applyRoomUpdate(payload.room);
       setDrawPulseKey((k) => k + 1);
       soundEngine.playSpin();
@@ -173,11 +244,14 @@ export function useBingoSocket() {
     });
 
     socket.on('player:card-updated', (payload: { card: BingoCard }) => {
+      if (!roomRef.current) return;
+      markedNumbersRef.current = [];
       setPlayerCard(payload.card);
       setMarkedNumbers([]);
     });
 
     socket.on('bingo:winner', (payload: WinnerBroadcastPayload) => {
+      if (!roomRef.current || roomRef.current.code !== payload.room.code) return;
       applyRoomUpdate(payload.room);
       setActiveWinner(payload.winner);
       setCelebrationKey((k) => k + 1);
@@ -188,7 +262,7 @@ export function useBingoSocket() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [applyRoomUpdate]);
+  }, [applyRoomUpdate, resetLocalState]);
 
   const createRoom = useCallback(
     async (winPattern: WinPattern, customPin?: string) => {
@@ -205,9 +279,12 @@ export function useBingoSocket() {
         return false;
       }
 
+      roomRef.current = res.data.room;
       setRole('host');
       setRoom(res.data.room);
       setHostPin(res.data.hostPin);
+      setDrawPulseKey(0);
+      setCelebrationKey(0);
       setActiveWinner(null);
       const saved: SavedSession = {
         role: 'host',
@@ -237,9 +314,13 @@ export function useBingoSocket() {
         return false;
       }
 
+      roomRef.current = res.data;
       setRole('host');
       setRoom(res.data);
       setHostPin(pin.trim());
+      setDrawPulseKey(0);
+      setCelebrationKey(0);
+      setActiveWinner(null);
       const saved: SavedSession = {
         role: 'host',
         roomCode: res.data.code,
@@ -276,11 +357,16 @@ export function useBingoSocket() {
         return false;
       }
 
+      roomRef.current = res.data.room;
+      markedNumbersRef.current = [];
       setRole('player');
       setRoom(res.data.room);
       setPlayerId(res.data.playerId);
       setPlayerName(res.data.playerName);
       setPlayerCard(res.data.card);
+      setMarkedNumbers([]);
+      setDrawPulseKey(0);
+      setCelebrationKey(0);
       setActiveWinner(null);
 
       const saved: SavedSession = {
@@ -299,10 +385,11 @@ export function useBingoSocket() {
   );
 
   const drawBall = useCallback(async () => {
-    if (!room || !hostPin) return false;
+    const activeRoom = roomRef.current;
+    if (!activeRoom || !hostPin) return false;
     setError(null);
     const res = await emitAck<BallDrawnPayload>('host:draw', {
-      roomCode: room.code,
+      roomCode: activeRoom.code,
       hostPin,
     });
     if (!res.ok) {
@@ -310,14 +397,15 @@ export function useBingoSocket() {
       return false;
     }
     return true;
-  }, [emitAck, hostPin, room]);
+  }, [emitAck, hostPin]);
 
   const setPattern = useCallback(
     async (winPattern: WinPattern) => {
-      if (!room || !hostPin) return false;
+      const activeRoom = roomRef.current;
+      if (!activeRoom || !hostPin) return false;
       setError(null);
       const res = await emitAck<RoomSnapshot>('host:set-pattern', {
-        roomCode: room.code,
+        roomCode: activeRoom.code,
         hostPin,
         winPattern,
       });
@@ -327,15 +415,16 @@ export function useBingoSocket() {
       }
       return true;
     },
-    [emitAck, hostPin, room],
+    [emitAck, hostPin],
   );
 
   const resetRound = useCallback(
     async (regenerateCards: boolean) => {
-      if (!room || !hostPin) return false;
+      const activeRoom = roomRef.current;
+      if (!activeRoom || !hostPin) return false;
       setError(null);
       const res = await emitAck<RoomSnapshot>('host:reset-round', {
-        roomCode: room.code,
+        roomCode: activeRoom.code,
         hostPin,
         regenerateCards,
       });
@@ -346,63 +435,59 @@ export function useBingoSocket() {
       setActiveWinner(null);
       return true;
     },
-    [emitAck, hostPin, room],
+    [emitAck, hostPin],
   );
 
   const toggleMark = useCallback(
     (num: number): 'marked' | 'unmarked' | 'not-drawn' => {
-      if (!room || num === 0) return 'not-drawn';
-      if (!room.drawnNumbers.includes(num)) {
+      const activeRoom = roomRef.current;
+      if (!activeRoom || num === 0) return 'not-drawn';
+      if (!activeRoom.drawnNumbers.includes(num)) {
         return 'not-drawn';
       }
-      let result: 'marked' | 'unmarked' = 'marked';
-      setMarkedNumbers((prev) => {
-        const exists = prev.includes(num);
-        result = exists ? 'unmarked' : 'marked';
-        const next = exists ? prev.filter((n) => n !== num) : [...prev, num];
-        if (sessionRef.current) {
-          const updated: SavedSession = {
-            ...sessionRef.current,
-            markedNumbers: next,
-            round: room.round,
-          };
-          sessionRef.current = updated;
-          saveSession(updated);
-        }
-        return next;
-      });
-      return result;
+
+      const prev = markedNumbersRef.current;
+      const exists = prev.includes(num);
+      const next = exists ? prev.filter((n) => n !== num) : [...prev, num];
+
+      markedNumbersRef.current = next;
+      setMarkedNumbers(next);
+
+      if (sessionRef.current) {
+        const updated: SavedSession = {
+          ...sessionRef.current,
+          markedNumbers: next,
+          round: activeRoom.round,
+        };
+        sessionRef.current = updated;
+        saveSession(updated);
+      }
+
+      return exists ? 'unmarked' : 'marked';
     },
-    [room],
+    [],
   );
 
   const claimBingo = useCallback(async () => {
+    const activeRoom = roomRef.current;
     const token = sessionRef.current?.playerToken;
-    if (!room || !token) return { ok: false, error: 'Sessão inválida.' };
+    if (!activeRoom || !token) return { ok: false, error: 'Sessão inválida.' };
     setError(null);
     const res = await emitAck<WinnerBroadcastPayload>('player:claim-bingo', {
-      roomCode: room.code,
+      roomCode: activeRoom.code,
       playerToken: token,
     });
     if (!res.ok) {
       setError(res.error || 'Cartela ainda não vencedora.');
     }
     return res;
-  }, [emitAck, room]);
+  }, [emitAck]);
 
   const leaveRoom = useCallback(() => {
-    sessionRef.current = null;
-    saveSession(null);
-    setRole('lobby');
-    setRoom(null);
-    setHostPin('');
-    setPlayerId('');
-    setPlayerName('');
-    setPlayerCard(null);
-    setMarkedNumbers([]);
-    setActiveWinner(null);
+    socketRef.current?.emit('room:leave');
+    resetLocalState();
     setError(null);
-  }, []);
+  }, [resetLocalState]);
 
   return {
     connected,

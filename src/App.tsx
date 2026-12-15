@@ -15,6 +15,7 @@ export function App() {
           hostPin={bingo.hostPin}
           drawPulseKey={bingo.drawPulseKey}
           celebrationKey={bingo.celebrationKey}
+          overlayOpen={Boolean(bingo.activeWinner)}
           error={bingo.error}
           onDrawBall={bingo.drawBall}
           onSetPattern={bingo.setPattern}

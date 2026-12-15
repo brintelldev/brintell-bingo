@@ -49,9 +49,11 @@ export function createAppServer(options?: {
   }
 
   const httpServer = createServer(app);
+  const corsOrigin =
+    process.env.CORS_ORIGIN || (process.env.NODE_ENV === 'production' ? false : true);
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: process.env.CORS_ORIGIN || true,
+      origin: corsOrigin,
       methods: ['GET', 'POST'],
     },
   });
@@ -66,16 +68,24 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   const port = Number(process.env.PORT || 3000);
-  const { httpServer, store } = createAppServer();
+  const { httpServer, io, store } = createAppServer();
 
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`[Brintell Bingo 3D] Servidor online na porta ${port}`);
   });
 
   const shutdown = () => {
-    httpServer.close(() => {
+    const forceExit = setTimeout(() => {
       store.close();
-      process.exit(0);
+      process.exit(1);
+    }, 5000);
+    forceExit.unref();
+
+    io.close(() => {
+      httpServer.close(() => {
+        store.close();
+        process.exit(0);
+      });
     });
   };
 

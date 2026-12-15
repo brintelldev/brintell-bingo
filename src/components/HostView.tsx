@@ -12,6 +12,7 @@ interface HostViewProps {
   hostPin: string;
   drawPulseKey: number;
   celebrationKey: number;
+  overlayOpen: boolean;
   error: string | null;
   onDrawBall: () => Promise<boolean>;
   onSetPattern: (pattern: WinPattern) => Promise<boolean>;
@@ -30,6 +31,7 @@ export function HostView({
   hostPin,
   drawPulseKey,
   celebrationKey,
+  overlayOpen,
   error,
   onDrawBall,
   onSetPattern,
@@ -37,6 +39,7 @@ export function HostView({
   onLeave,
 }: HostViewProps) {
   const [drawingCooldown, setDrawingCooldown] = useState(false);
+  const drawLockRef = useRef(false);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [showQrModal, setShowQrModal] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -51,11 +54,19 @@ export function HostView({
   }, [room.code]);
 
   useEffect(() => {
+    let active = true;
     void QRCode.toDataURL(joinUrl, {
       width: 320,
       margin: 2,
       color: { dark: '#060913', light: '#F8FAFC' },
-    }).then(setQrDataUrl);
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [joinUrl]);
 
   const drawnSet = useMemo(() => new Set(room.drawnNumbers), [room.drawnNumbers]);
@@ -81,26 +92,42 @@ export function HostView({
       gsap.fromTo(
         cell,
         { scale: 1.55, boxShadow: '0 0 28px rgba(0,212,255,0.95)' },
-        { scale: 1, boxShadow: '0 0 12px rgba(0,212,255,0.35)', duration: 0.6, ease: 'back.out(2)' },
+        {
+          scale: 1,
+          boxShadow: '0 0 12px rgba(0,212,255,0.35)',
+          duration: 0.6,
+          ease: 'back.out(2)',
+          clearProps: 'transform,boxShadow',
+        },
       );
     }
   }, [room.currentBall, drawPulseKey]);
 
   const handleDraw = useCallback(async () => {
-    if (drawingCooldown || room.drawnNumbers.length >= 75) return;
+    if (drawLockRef.current || room.drawnNumbers.length >= 75) return;
+    drawLockRef.current = true;
     setDrawingCooldown(true);
-    await onDrawBall();
-    window.setTimeout(() => setDrawingCooldown(false), 950);
-  }, [drawingCooldown, onDrawBall, room.drawnNumbers.length]);
+    try {
+      await onDrawBall();
+    } finally {
+      window.setTimeout(() => {
+        drawLockRef.current = false;
+        setDrawingCooldown(false);
+      }, 950);
+    }
+  }, [onDrawBall, room.drawnNumbers.length]);
 
   // Keyboard shortcut: Space draws next ball
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showQrModal) return;
+      if (showQrModal || overlayOpen || e.repeat) return;
+      const tag = document.activeElement?.tagName;
       if (
         e.code === 'Space' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'SELECT'
+        tag !== 'INPUT' &&
+        tag !== 'SELECT' &&
+        tag !== 'TEXTAREA' &&
+        tag !== 'BUTTON'
       ) {
         e.preventDefault();
         void handleDraw();
@@ -108,7 +135,7 @@ export function HostView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleDraw, showQrModal]);
+  }, [handleDraw, overlayOpen, showQrModal]);
 
   const handleCopyLink = async () => {
     try {

@@ -169,4 +169,41 @@ describe('server/socket authoritative multiplayer flows', () => {
     expect(exhausted.ok).toBe(false);
     expect(exhausted.error).toMatch(/75 bolas/i);
   });
+
+  it('removes player presence and stops old room broadcasts on room:leave', async () => {
+    const { connect } = await setupServerAndClients();
+    const host = await connect();
+    const player = await connect();
+
+    const created = await emitAck<CreateRoomResponse>(host, 'room:create', {
+      winPattern: 'line',
+      hostPin: '1111',
+    });
+    const roomCode = created.data!.room.code;
+
+    const joined = await emitAck<JoinRoomResponse>(player, 'room:join', {
+      roomCode,
+      name: 'Lucas',
+    });
+    expect(joined.data!.room.players[0].connected).toBe(true);
+
+    const hostStateAfterLeave = waitForEvent<RoomSnapshot>(host, 'room:state');
+    const leaveRes = await emitAck(player, 'room:leave');
+    expect(leaveRes.ok).toBe(true);
+
+    const afterLeave = await hostStateAfterLeave;
+    expect(afterLeave.players[0].connected).toBe(false);
+
+    // Drawing in the old room must not reach the departed socket
+    let receivedOldBall = false;
+    player.once('ball:drawn', () => {
+      receivedOldBall = true;
+    });
+    await emitAck<BallDrawnPayload>(host, 'host:draw', {
+      roomCode,
+      hostPin: '1111',
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(receivedOldBall).toBe(false);
+  });
 });

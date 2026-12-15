@@ -276,7 +276,7 @@ export function HostView({
               currentBall={room.currentBall}
               drawPulseKey={drawPulseKey}
               celebrationKey={celebrationKey}
-              className="h-full w-full"
+              className="h-full w-full rounded-2xl border border-cyan-400/15"
             />
           </div>
 

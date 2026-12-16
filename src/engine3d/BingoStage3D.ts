@@ -40,7 +40,7 @@ export class BingoStage3D {
   private confettiPieces: ConfettiPiece[] = [];
   private readonly accentLight: THREE.PointLight;
   private readonly resizeObserver: ResizeObserver;
-  private readonly animState = { spinBoost: 1, bloomStrength: 0.62 };
+  private readonly animState = { spinBoost: 1, bloomStrength: 0.5 };
   private readonly pointerTarget = { x: 0, y: 0 };
   private readonly pointerCurrent = { x: 0, y: 0 };
   private readonly onPointerMove: (e: PointerEvent) => void;
@@ -76,8 +76,8 @@ export class BingoStage3D {
     const height = Math.max(container.clientHeight, 220);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#070B17');
-    this.scene.fog = new THREE.FogExp2('#070B17', 0.045);
+    this.scene.background = new THREE.Color('#0A0B0E');
+    this.scene.fog = new THREE.FogExp2('#0A0B0E', 0.042);
 
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
     this.camera.position.set(0, 0.35, this.compact ? 7.2 : 7.8);
@@ -101,9 +101,9 @@ export class BingoStage3D {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      this.compact ? 0.45 : 0.62,
-      0.55,
-      0.86,
+      this.compact ? 0.38 : 0.5,
+      0.52,
+      0.88,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -119,7 +119,7 @@ export class BingoStage3D {
     rimLight.position.set(-5.5, -2.5, -4.5);
     this.scene.add(rimLight);
 
-    this.accentLight = new THREE.PointLight('#00D4FF', 6.0, 22);
+    this.accentLight = new THREE.PointLight('#2E6BFF', 5.5, 22);
     this.accentLight.position.set(3.2, 2.2, 4.5);
     this.scene.add(this.accentLight);
 
@@ -227,8 +227,8 @@ export class BingoStage3D {
 
     if (ballNumber === null) {
       this.featuredBall.visible = false;
-      this.accentLight.color.set('#00D4FF');
-      this.chamber.setAccentColor('#00D4FF');
+      this.accentLight.color.set('#2E6BFF');
+      this.chamber.setAccentColor('#2E6BFF');
       return;
     }
     this.applyBallTexture(ballNumber);
@@ -255,7 +255,7 @@ export class BingoStage3D {
 
     this.isDrawing = true;
     const baseZ = this.compact ? 7.2 : 7.8;
-    const baseBloom = this.compact ? 0.45 : 0.62;
+    const baseBloom = this.compact ? 0.38 : 0.5;
 
     const tl = gsap.timeline({
       onComplete: () => {

@@ -198,8 +198,8 @@ export function createQuantumChamber(compact: boolean): QuantumChamberRig {
     return mat;
   };
 
-  const primaryNeonMat = createNeonMat('#00D4FF', 2.3);
-  const secondaryNeonMat = createNeonMat('#3B82F6', 1.9);
+  const primaryNeonMat = createNeonMat('#2E6BFF', 2.0);
+  const secondaryNeonMat = createNeonMat('#60A5FA', 1.5);
 
   // 1. Optical Containment Glass Sphere + Custom Fresnel Edge Glow Shader
   const glassGeo = new THREE.SphereGeometry(1.78, 48, 48);
@@ -220,8 +220,8 @@ export function createQuantumChamber(compact: boolean): QuantumChamberRig {
 
   const fresnelMaterial = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: new THREE.Color('#00D4FF') },
-      uIntensity: { value: 1.55 },
+      uColor: { value: new THREE.Color('#3B82F6') },
+      uIntensity: { value: 1.4 },
     },
     vertexShader: `
       varying vec3 vNormal;
@@ -379,7 +379,7 @@ export function createQuantumChamber(compact: boolean): QuantumChamberRig {
   const beamGeo = new THREE.CylinderGeometry(1.5, 1.05, 1.35, 48, 1, true);
   const beamMat = new THREE.ShaderMaterial({
     uniforms: {
-      uColor: { value: new THREE.Color('#00D4FF') },
+      uColor: { value: new THREE.Color('#2E6BFF') },
     },
     vertexShader: `
       varying vec2 vUv;

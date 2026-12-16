@@ -13,27 +13,25 @@ async function createHostRoom(
   options?: { patternLabel?: string; pin?: string },
 ): Promise<{ roomCode: string; hostPin: string }> {
   await page.goto('/');
-  await expect(page.getByText('Servidor Realtime Conectado')).toBeVisible();
+  await expect(page.getByText('Servidor conectado')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Apresentador (Telão)' }).click();
+  await page.getByRole('button', { name: 'Abrir telão' }).click();
   if (options?.patternLabel) {
     await page.getByRole('button', { name: new RegExp(options.patternLabel, 'i') }).click();
   }
   const pin = options?.pin ?? '2026';
   await page.locator('#host-pin').fill(pin);
-  await page.getByRole('button', { name: 'Abrir Sala no Telão 3D' }).click();
+  await page.getByRole('button', { name: 'Abrir sala no telão' }).click();
 
-  await expect(page.getByText('Painel Geral 1–75')).toBeVisible();
-  // Read the 6-char room code from the header badge
-  const roomBadge = page.locator('header .font-mono.text-base').first();
-  const roomCode = (await roomBadge.innerText()).trim();
+  await expect(page.getByText('Quadro 1–75')).toBeVisible();
+  const roomCode = (await page.getByTestId('room-code').innerText()).trim();
   expect(roomCode).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
 
   return { roomCode, hostPin: pin };
 }
 
 async function readPlayerCardNumbers(page: Page): Promise<string[]> {
-  const buttons = page.locator('section:has-text("Sua Cartela Oficial") .grid.grid-cols-5').nth(1).locator('button');
+  const buttons = page.getByTestId('player-card-grid').locator('button');
   await expect(buttons).toHaveCount(25);
   return buttons.allInnerTexts();
 }
@@ -46,11 +44,10 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
-    await expect(page.getByText('BRINTELL', { exact: true })).toBeVisible();
-    await expect(page.getByText('Bingo Clássico 3D')).toBeVisible();
-    await expect(page.getByText('Servidor Realtime Conectado')).toBeVisible();
+    await expect(page.getByText('Brintell', { exact: true })).toBeVisible();
+    await expect(page.getByText('Bingo de confraternização')).toBeVisible();
+    await expect(page.getByText('Servidor conectado')).toBeVisible();
 
-    // Verify 3D WebGL canvas (or graceful fallback) is rendered with real dimensions
     const stage = page.locator('[aria-label^="Palco 3D"]').first();
     await expect(stage).toBeVisible();
     const box = await stage.boundingBox();
@@ -59,23 +56,22 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
     expect(box!.height).toBeGreaterThan(150);
 
     const { roomCode } = await createHostRoom(page, {
-      patternLabel: 'Quatro Cantos',
+      patternLabel: 'Quatro cantos',
       pin: '2026',
     });
 
-    await expect(page.getByText('Rodada #1')).toBeVisible();
+    await expect(page.getByText('Rodada 1')).toBeVisible();
     await expect(page.getByText('0 de 75 bolas sorteadas')).toBeVisible();
     await expect(page.locator('[data-ball="1"]')).toBeVisible();
     await expect(page.locator('[data-ball="75"]')).toBeVisible();
 
-    // Open QR Code modal and verify generated data URL image
-    await page.getByRole('button', { name: 'QR Code / Convite' }).click();
+    await page.getByRole('button', { name: 'QR Code' }).click();
     const qrImg = page.getByAltText(`QR Code da sala ${roomCode}`);
     await expect(qrImg).toBeVisible();
     const src = await qrImg.getAttribute('src');
     expect(src).toMatch(/^data:image\/png;base64,/);
 
-    await page.getByRole('button', { name: 'Fechar' }).click();
+    await page.getByRole('button', { name: 'Fechar' }).last().click();
     await expect(qrImg).toBeHidden();
     expect(errors).toEqual([]);
   });
@@ -94,53 +90,45 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
 
     try {
       const { roomCode } = await createHostRoom(hostPage, {
-        patternLabel: 'Linha, Coluna ou Diagonal',
+        patternLabel: 'Linha, coluna ou diagonal',
         pin: '4242',
       });
 
-      // Player scans QR code URL -> room code pre-filled automatically
       await playerPage.goto(`${baseURL}/?room=${roomCode}`);
-      await expect(playerPage.getByText('Servidor Realtime Conectado')).toBeVisible();
+      await expect(playerPage.getByText('Servidor conectado')).toBeVisible();
       await expect(playerPage.locator('#join-code')).toHaveValue(roomCode);
 
       await playerPage.locator('#join-name').fill('Ana Brintell');
-      await playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' }).click();
+      await playerPage.getByRole('button', { name: 'Receber cartela e entrar' }).click();
 
-      await expect(playerPage.getByText('Sua Cartela Oficial')).toBeVisible();
+      await expect(playerPage.getByText('Sua cartela')).toBeVisible();
       await expect(playerPage.getByText('FREE')).toBeVisible();
 
-      // Mobile layout sanity: no horizontal overflow
       const hasOverflow = await playerPage.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 1,
       );
       expect(hasOverflow).toBe(false);
 
-      // Host sees player online in real time
       await expect(hostPage.getByText('Participantes (1 online)')).toBeVisible();
       await expect(hostPage.getByText('Ana Brintell')).toBeVisible();
 
       const cardBeforeReload = await readPlayerCardNumbers(playerPage);
 
-      // Host draws a ball using keyboard shortcut Space
-      await hostPage.locator('h2:has-text("Painel Geral")').click();
+      // Host draws via Space shortcut
+      await hostPage.locator('h2:has-text("Quadro 1–75")').click();
       await hostPage.keyboard.press('Space');
 
       await expect(hostPage.getByText('1 de 75 bolas sorteadas')).toBeVisible();
-      // Read drawn ball label on Host and assert Player received the exact same ball
-      const hostBallBadge = hostPage.locator('section .font-mono.text-lg.font-bold').first();
-      const drawnLabel = (await hostBallBadge.innerText()).trim();
+      const drawnLabel = (await hostPage.getByTestId('host-current-ball').innerText()).trim();
       expect(drawnLabel).toMatch(/^[BINGO]-\d{2}$/);
       const drawnNum = Number(drawnLabel.split('-')[1]);
 
-      await expect(playerPage.getByText(drawnLabel).first()).toBeVisible();
+      await expect(playerPage.getByTestId('player-current-ball')).toHaveText(drawnLabel);
 
-      // Try clicking an undrawn cell on Player's card -> rejected with friendly toast
-      const cardButtons = playerPage
-        .locator('section:has-text("Sua Cartela Oficial") .grid.grid-cols-5')
-        .nth(1)
-        .locator('button');
+      // Clicking undrawn cell shows feedback
+      const cardButtons = playerPage.getByTestId('player-card-grid').locator('button');
       for (let i = 0; i < 25; i++) {
-        if (i === 12) continue; // FREE
+        if (i === 12) continue;
         const txt = (await cardButtons.nth(i).innerText()).trim();
         if (Number(txt) !== drawnNum) {
           await cardButtons.nth(i).click();
@@ -149,14 +137,14 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
         }
       }
 
-      // Premature BINGO claim -> rejected by authoritative server, no winner overlay
-      await playerPage.getByRole('button', { name: /BINGO!/i }).click();
+      // Premature BINGO claim rejected authoritatively
+      await playerPage.getByRole('button', { name: /Gritar Bingo/i }).click();
       await expect(playerPage.getByText(/ainda não completou/i).first()).toBeVisible();
-      await expect(hostPage.getByText('Vitória Oficial Validada')).toHaveCount(0);
+      await expect(hostPage.getByRole('dialog')).toHaveCount(0);
 
-      // F5 reload preserves exact 5x5 card and room membership
+      // F5 reload preserves exact 5x5 card
       await playerPage.reload();
-      await expect(playerPage.getByText('Sua Cartela Oficial')).toBeVisible();
+      await expect(playerPage.getByText('Sua cartela')).toBeVisible();
       const cardAfterReload = await readPlayerCardNumbers(playerPage);
       expect(cardAfterReload).toEqual(cardBeforeReload);
       await expect(hostPage.getByText('Participantes (1 online)')).toBeVisible();
@@ -188,16 +176,15 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
       await new Promise<void>((resolve) => helperSocket.once('connect', resolve));
 
       const { roomCode, hostPin } = await createHostRoom(hostPage, {
-        patternLabel: 'Linha, Coluna ou Diagonal',
+        patternLabel: 'Linha, coluna ou diagonal',
         pin: '7777',
       });
 
       await playerPage.goto(`${baseURL}/?room=${roomCode}`);
       await playerPage.locator('#join-name').fill('Carlos Tech');
-      await playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' }).click();
-      await expect(playerPage.getByText('Sua Cartela Oficial')).toBeVisible();
+      await playerPage.getByRole('button', { name: 'Receber cartela e entrar' }).click();
+      await expect(playerPage.getByText('Sua cartela')).toBeVisible();
 
-      // Read player's 5x5 card to know exactly when any line/column/diagonal is completed
       const cardTexts = await readPlayerCardNumbers(playerPage);
       const grid: number[][] = Array.from({ length: 5 }, (_, r) =>
         Array.from({ length: 5 }, (_, c) => {
@@ -206,7 +193,6 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
         }),
       );
 
-      // Draw via authoritative host:draw events until any line wins (middle row/col/diagonals only need 4 numbers)
       const drawn = new Set<number>();
       const hasLineWin = () => {
         for (let r = 0; r < 5; r++) {
@@ -228,24 +214,21 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
         drawn.add(res.data!.ball);
       }
 
-      // Player's BINGO CTA turns into winning call-to-action
-      const winBtn = playerPage.getByRole('button', { name: /GRITAR BINGO AGORA!/i });
+      const winBtn = playerPage.getByRole('button', { name: 'Gritar Bingo agora' });
       await expect(winBtn).toBeVisible();
       await winBtn.click();
 
-      // Both Host Telão and Player see the official synchronized WinnerOverlay
-      await expect(hostPage.getByText('Vitória Oficial Validada • Brintell')).toBeVisible();
+      await expect(hostPage.getByRole('heading', { name: 'Bingo validado' })).toBeVisible();
       await expect(hostPage.getByText('Parabéns, Carlos Tech!')).toBeVisible();
-      await expect(playerPage.getByText('Vitória Oficial Validada • Brintell')).toBeVisible();
+      await expect(playerPage.getByRole('heading', { name: 'Bingo validado' })).toBeVisible();
 
-      // Host starts a new round directly from the celebration overlay
-      await hostPage.getByRole('button', { name: 'Iniciar Nova Rodada' }).click();
+      await hostPage.getByRole('button', { name: 'Iniciar nova rodada' }).click();
 
-      await expect(hostPage.getByText('Vitória Oficial Validada • Brintell')).toBeHidden();
-      await expect(playerPage.getByText('Vitória Oficial Validada • Brintell')).toBeHidden();
-      await expect(hostPage.getByText('Rodada #2')).toBeVisible();
+      await expect(hostPage.getByRole('dialog')).toHaveCount(0);
+      await expect(playerPage.getByRole('dialog')).toHaveCount(0);
+      await expect(hostPage.getByText('Rodada 2')).toBeVisible();
       await expect(hostPage.getByText('0 de 75 bolas sorteadas')).toBeVisible();
-      await expect(playerPage.getByText(/Rodada #2/)).toBeVisible();
+      await expect(playerPage.getByText('Rodada 2')).toBeVisible();
 
       expect(hostErrors).toEqual([]);
       expect(playerErrors).toEqual([]);
@@ -271,33 +254,28 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
 
       await playerPage.goto(`${baseURL}/?room=${roomA.roomCode}`);
       await playerPage.locator('#join-name').fill('Bruno QA');
-      await playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' }).click();
+      await playerPage.getByRole('button', { name: 'Receber cartela e entrar' }).click();
       await expect(hostPage.getByText('Participantes (1 online)')).toBeVisible();
 
-      // Leave Room A -> Host updates to 0 online immediately and Player returns to Lobby
       await playerPage.getByRole('button', { name: 'Sair' }).click();
-      await expect(playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' })).toBeVisible();
+      await expect(playerPage.getByRole('button', { name: 'Receber cartela e entrar' })).toBeVisible();
       await expect(hostPage.getByText('Participantes (0 online)')).toBeVisible();
 
-      // Re-join Room A to store a valid localStorage session, then open QR URL for a brand-new Room B
       await playerPage.locator('#join-code').fill(roomA.roomCode);
       await playerPage.locator('#join-name').fill('Bruno QA');
-      await playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' }).click();
-      await expect(playerPage.getByText('Sua Cartela Oficial')).toBeVisible();
+      await playerPage.getByRole('button', { name: 'Receber cartela e entrar' }).click();
+      await expect(playerPage.getByText('Sua cartela')).toBeVisible();
 
-      // Close Host A tab before spinning up Host B to avoid 3 simultaneous CPU WebGL contexts
       await hostPage.close();
 
-      // Host creates Room B in an independent browser context (separate localStorage)
       const hostContextB = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       try {
         const hostPageB = await hostContextB.newPage();
         const roomB = await createHostRoom(hostPageB, { pin: '2222' });
 
-        // Scanning Room B's QR URL must open Lobby pre-filled with Room B (NOT hijack back into Room A)
         await playerPage.goto(`${baseURL}/?room=${roomB.roomCode}`);
         await expect(playerPage.locator('#join-code')).toHaveValue(roomB.roomCode);
-        await expect(playerPage.getByRole('button', { name: 'Receber Cartela e Entrar' })).toBeVisible();
+        await expect(playerPage.getByRole('button', { name: 'Receber cartela e entrar' })).toBeVisible();
       } finally {
         await hostContextB.close();
       }

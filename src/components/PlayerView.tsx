@@ -4,6 +4,13 @@ import { BINGO_LETTERS, checkWin, countMissingToWin, formatBall } from '../../sh
 import type { BingoCard, RoomSnapshot, WinPattern } from '../../shared/protocol.js';
 import { soundEngine } from '../engine3d/audio.js';
 import { getLetterColor } from '../engine3d/ballTexture.js';
+import {
+  BrintellMark,
+  CheckIcon,
+  LogOutIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+} from './Icons.js';
 import { StageCanvas } from './StageCanvas.js';
 
 interface PlayerViewProps {
@@ -20,9 +27,9 @@ interface PlayerViewProps {
 }
 
 const PATTERN_LABELS: Record<WinPattern, string> = {
-  line: 'Linha, Coluna ou Diagonal',
-  four_corners: 'Quatro Cantos',
-  full_house: 'Cartela Cheia',
+  line: 'Linha, coluna ou diagonal',
+  four_corners: 'Quatro cantos',
+  full_house: 'Cartela cheia',
 };
 
 export function PlayerView({
@@ -64,7 +71,6 @@ export function PlayerView({
     [winState.winningCells],
   );
 
-  // Audio cue when player drops to 1 missing number!
   useEffect(() => {
     if (missingToWin === 1 && prevMissingRef.current > 1) {
       soundEngine.playAlmost();
@@ -76,7 +82,7 @@ export function PlayerView({
     setToast(msg);
     window.setTimeout(() => {
       setToast((current) => (current === msg ? null : current));
-    }, 2200);
+    }, 2400);
   };
 
   const handleCellClick = (num: number, el: HTMLButtonElement | null) => {
@@ -86,8 +92,8 @@ export function PlayerView({
       if (el) {
         gsap.fromTo(
           el,
-          { x: -5 },
-          { x: 0, duration: 0.32, ease: 'elastic.out(1, 0.25)' },
+          { x: -4 },
+          { x: 0, duration: 0.3, ease: 'elastic.out(1, 0.25)', clearProps: 'transform' },
         );
       }
       showToast(`Bola ${formatBall(num).label} ainda não foi sorteada.`);
@@ -98,8 +104,8 @@ export function PlayerView({
     if (el) {
       gsap.fromTo(
         el,
-        { scale: 0.86, rotateY: outcome === 'marked' ? -22 : 0 },
-        { scale: 1, rotateY: 0, duration: 0.35, ease: 'back.out(2.2)' },
+        { scale: 0.9 },
+        { scale: 1, duration: 0.28, ease: 'back.out(2)', clearProps: 'transform' },
       );
     }
   };
@@ -120,207 +126,221 @@ export function PlayerView({
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-3.5 px-3 py-4 sm:px-5">
+    <div className="flex min-h-screen flex-col bg-[#0A0B0E]">
       {/* Compact Header */}
-      <header className="brintell-glass flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-display text-sm font-bold tracking-wider text-white">
-              BRINTELL
-            </span>
-            <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-300">
-              {room.code}
-            </span>
+      <header className="border-b border-white/8 bg-[#0E1015]">
+        <div className="mx-auto flex w-full max-w-xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrintellMark className="h-6 w-6 shrink-0 text-[#F4F5F7]" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-sm font-semibold text-[#F4F5F7]">
+                  {playerName}
+                </span>
+                <span className="rounded bg-[#1A1D26] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[#9BA3B4]">
+                  {room.code}
+                </span>
+              </div>
+              <p className="text-xs text-[#9BA3B4]">Rodada {room.round}</p>
+            </div>
           </div>
-          <p className="truncate text-xs text-slate-400">
-            {playerName} • Rodada #{room.round}
-          </p>
-        </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleMute}
-            className="rounded-xl border border-white/15 bg-slate-900/80 px-2.5 py-1.5 text-xs text-slate-200"
-          >
-            {muted ? '🔇' : '🔊'}
-          </button>
-          <button
-            type="button"
-            onClick={onLeave}
-            className="rounded-xl border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-400 hover:text-white"
-          >
-            Sair
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted ? 'Ativar som' : 'Silenciar som'}
+              className="rounded-lg border border-white/10 bg-[#1A1D26] p-2 text-[#D1D6E0]"
+            >
+              {muted ? (
+                <VolumeOffIcon className="h-4 w-4 text-[#9BA3B4]" />
+              ) : (
+                <VolumeOnIcon className="h-4 w-4 text-[#F4F5F7]" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onLeave}
+              aria-label="Sair"
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-[#9BA3B4] hover:bg-white/6 hover:text-[#F4F5F7]"
+            >
+              <LogOutIcon className="h-4 w-4" />
+              <span>Sair</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Mini 3D Stage + Recent Balls */}
-      <section className="brintell-glass grid grid-cols-12 items-center gap-3 rounded-3xl p-3 sm:p-4">
-        <div className="col-span-5 h-32 sm:h-36">
-          <StageCanvas
-            currentBall={room.currentBall}
-            drawPulseKey={drawPulseKey}
-            celebrationKey={celebrationKey}
-            compact
-            className="h-full w-full rounded-2xl"
-          />
-        </div>
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-4 px-4 py-4">
+        {/* Seamless 3D Ball Status Strip */}
+        <section className="grid grid-cols-12 items-center gap-3 border-b border-white/8 pb-4">
+          <div className="col-span-5 h-32 sm:h-36">
+            <StageCanvas
+              currentBall={room.currentBall}
+              drawPulseKey={drawPulseKey}
+              celebrationKey={celebrationKey}
+              compact
+              className="h-full w-full"
+            />
+          </div>
 
-        <div className="col-span-7 flex flex-col justify-between gap-2.5">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-400">
-              Última Bola Sorteada
-            </p>
+          <div className="col-span-7 flex flex-col gap-2">
+            <span className="text-xs text-[#9BA3B4]">Última bola sorteada</span>
+
             {currentBallInfo ? (
-              <div className="mt-0.5 flex items-baseline gap-2">
+              <div className="flex items-baseline gap-2">
                 <span
-                  className="font-display text-3xl font-bold sm:text-4xl"
+                  data-testid="player-current-ball"
+                  className="font-mono text-3xl font-semibold tracking-tight tabular-nums"
                   style={{ color: getLetterColor(currentBallInfo.letter) }}
                 >
                   {currentBallInfo.label}
                 </span>
-                <span className="font-mono text-xs text-slate-400">
-                  ({room.drawnNumbers.length}/75)
+                <span className="font-mono text-xs text-[#9BA3B4] tabular-nums">
+                  {room.drawnNumbers.length}/75
                 </span>
               </div>
             ) : (
-              <p className="mt-1 text-sm text-slate-300">Aguardando o apresentador...</p>
+              <p className="text-sm font-medium text-[#D1D6E0]">
+                Aguardando o apresentador sortear
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-1.5">
+              {recentBalls.map((num, idx) => {
+                const info = formatBall(num);
+                return (
+                  <span
+                    key={num}
+                    className={`rounded px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                      idx === 0
+                        ? 'bg-[#1F2433] text-[#F4F5F7] border border-white/20'
+                        : 'bg-[#12141A] text-[#9BA3B4]'
+                    }`}
+                  >
+                    {info.label}
+                  </span>
+                );
+              })}
+            </div>
+
+            <p className="text-xs text-[#9BA3B4]">
+              Regra: <span className="text-[#D1D6E0]">{PATTERN_LABELS[room.winPattern]}</span>
+            </p>
+          </div>
+        </section>
+
+        {/* Urgency or Feedback Notice */}
+        {missingToWin === 1 && (
+          <div className="rounded-xl border border-[#E5A93B]/50 bg-[#E5A93B]/12 px-4 py-2.5 text-center text-sm font-medium text-[#F3C969]">
+            Falta apenas 1 número para completar sua cartela.
+          </div>
+        )}
+
+        {(toast || error) && (
+          <div
+            role="status"
+            className="rounded-xl border border-white/14 bg-[#1A1D26] px-4 py-2.5 text-center text-xs font-medium text-[#F4F5F7]"
+          >
+            {toast || error}
+          </div>
+        )}
+
+        {/* Tactile 5x5 Bingo Card */}
+        <section className="studio-panel rounded-2xl p-3.5 sm:p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#F4F5F7]">Sua cartela</h2>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#9BA3B4]">
+              <input
+                type="checkbox"
+                checked={highlightDrawn}
+                onChange={(e) => setHighlightDrawn(e.target.checked)}
+                className="accent-[#2E6BFF]"
+              />
+              <span>Destacar sorteados</span>
+            </label>
+          </div>
+
+          <div className="mb-2 grid grid-cols-5 gap-1.5 sm:gap-2">
+            {BINGO_LETTERS.map((letter) => (
+              <div
+                key={letter}
+                className="flex h-8 items-center justify-center rounded-lg font-mono text-sm font-semibold text-[#0A0B0E]"
+                style={{ backgroundColor: getLetterColor(letter) }}
+              >
+                {letter}
+              </div>
+            ))}
+          </div>
+
+          <div
+            data-testid="player-card-grid"
+            className="grid grid-cols-5 gap-1.5 sm:gap-2"
+          >
+            {card.map((row, rIdx) =>
+              row.map((num, cIdx) => {
+                const isFree = num === 0;
+                const isDrawn = isFree || drawnSet.has(num);
+                const isMarked = isFree || markedSet.has(num);
+                const isWinningCell = winState.won && winningCellKeys.has(`${rIdx}-${cIdx}`);
+
+                return (
+                  <button
+                    key={`${rIdx}-${cIdx}`}
+                    type="button"
+                    onClick={(e) => handleCellClick(num, e.currentTarget)}
+                    className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border font-mono text-lg font-semibold tabular-nums transition sm:text-xl ${
+                      isFree
+                        ? 'border-[#2E6BFF]/40 bg-[#1A2440] text-[#D7E4FF]'
+                        : isWinningCell
+                          ? 'border-[#E5A93B] bg-[#E5A93B]/20 text-[#F3C969]'
+                          : isMarked
+                            ? 'border-[#2E6BFF] bg-[#2E6BFF] text-white'
+                            : isDrawn && highlightDrawn
+                              ? 'border-white/30 bg-[#202636] text-[#F4F5F7]'
+                              : 'border-white/8 bg-[#181B23] text-[#C8CFDC] hover:border-white/20'
+                    }`}
+                  >
+                    {isFree ? (
+                      <>
+                        <span className="font-sans text-[10px] font-semibold tracking-tight text-[#F4F5F7]">
+                          Brintell
+                        </span>
+                        <span className="font-mono text-[10px] text-[#9BB7FF]">FREE</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{String(num).padStart(2, '0')}</span>
+                        {isMarked && (
+                          <CheckIcon className="absolute right-1.5 top-1.5 h-3 w-3 text-white/90" />
+                        )}
+                      </>
+                    )}
+                  </button>
+                );
+              }),
             )}
           </div>
+        </section>
 
-          <div className="flex flex-wrap gap-1.5">
-            {recentBalls.map((num, idx) => {
-              const info = formatBall(num);
-              return (
-                <span
-                  key={num}
-                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    idx === 0
-                      ? 'bg-cyan-500/25 text-cyan-100 ring-1 ring-cyan-400/60'
-                      : 'bg-slate-900/80 text-slate-400'
-                  }`}
-                >
-                  {info.label}
-                </span>
-              );
-            })}
-          </div>
-
-          <p className="text-[11px] text-slate-400">
-            Objetivo: <strong className="text-slate-200">{PATTERN_LABELS[room.winPattern]}</strong>
-          </p>
-        </div>
-      </section>
-
-      {/* Tension Banner */}
-      {missingToWin === 1 && (
-        <div className="animate-pulse rounded-2xl border border-amber-400/60 bg-amber-500/20 px-4 py-2.5 text-center font-display text-sm font-bold text-amber-200">
-          🔥 FALTA APENAS 1 NÚMERO PARA VOCÊ FAZER BINGO!
-        </div>
-      )}
-
-      {(toast || error) && (
-        <div className="rounded-xl border border-cyan-400/35 bg-slate-900/90 px-4 py-2 text-center text-xs font-medium text-cyan-100">
-          {toast || error}
-        </div>
-      )}
-
-      {/* 5x5 Interactive Bingo Card */}
-      <section className="brintell-glass rounded-3xl p-3.5 sm:p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <span className="font-display text-xs font-bold uppercase tracking-widest text-slate-300">
-            Sua Cartela Oficial
-          </span>
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
-            <input
-              type="checkbox"
-              checked={highlightDrawn}
-              onChange={(e) => setHighlightDrawn(e.target.checked)}
-              className="accent-cyan-400"
-            />
-            Destacar sorteados
-          </label>
-        </div>
-
-        {/* B-I-N-G-O Header */}
-        <div className="mb-2 grid grid-cols-5 gap-1.5 sm:gap-2">
-          {BINGO_LETTERS.map((letter) => (
-            <div
-              key={letter}
-              className="flex h-9 items-center justify-center rounded-xl font-display text-base font-bold text-slate-950"
-              style={{ background: getLetterColor(letter) }}
-            >
-              {letter}
-            </div>
-          ))}
-        </div>
-
-        {/* 5x5 Numbers */}
-        <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-          {card.map((row, rIdx) =>
-            row.map((num, cIdx) => {
-              const isFree = num === 0;
-              const isDrawn = isFree || drawnSet.has(num);
-              const isMarked = isFree || markedSet.has(num);
-              const isWinningCell = winState.won && winningCellKeys.has(`${rIdx}-${cIdx}`);
-
-              return (
-                <button
-                  key={`${rIdx}-${cIdx}`}
-                  type="button"
-                  onClick={(e) => handleCellClick(num, e.currentTarget)}
-                  className={`relative flex aspect-square flex-col items-center justify-center rounded-2xl border font-mono text-lg font-bold transition sm:text-xl ${
-                    isFree
-                      ? 'border-cyan-400/50 bg-gradient-to-br from-cyan-500/30 via-blue-600/30 to-violet-600/30 text-cyan-100'
-                      : isWinningCell
-                        ? 'border-amber-300 bg-amber-500/30 text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.5)]'
-                        : isMarked
-                          ? 'border-cyan-300 bg-cyan-500/30 text-white shadow-[0_0_18px_rgba(0,212,255,0.38)]'
-                          : isDrawn && highlightDrawn
-                            ? 'border-cyan-400/60 bg-cyan-500/12 text-cyan-100 ring-1 ring-cyan-400/30'
-                            : 'border-white/10 bg-slate-950/70 text-slate-200 hover:border-white/25'
-                  }`}
-                >
-                  {isFree ? (
-                    <>
-                      <span className="font-display text-[10px] font-bold uppercase tracking-widest text-cyan-200">
-                        Brintell
-                      </span>
-                      <span className="font-mono text-[10px] text-cyan-300/80">FREE</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{String(num).padStart(2, '0')}</span>
-                      {isMarked && (
-                        <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_8px_#00d4ff]" />
-                      )}
-                    </>
-                  )}
-                </button>
-              );
-            }),
-          )}
-        </div>
-      </section>
-
-      {/* Claim BINGO Button */}
-      <button
-        type="button"
-        disabled={claiming}
-        onClick={() => void handleClaim()}
-        className={`w-full rounded-2xl py-4 font-display text-lg font-bold tracking-wider transition ${
-          winState.won
-            ? 'brintell-btn-bingo text-slate-950'
-            : 'border border-white/15 bg-slate-900/75 text-slate-400 hover:border-white/30 hover:text-slate-200'
-        }`}
-      >
-        {claiming
-          ? 'Validando cartela no servidor...'
-          : winState.won
-            ? '🏆 GRITAR BINGO AGORA!'
-            : `BINGO! (Falta${missingToWin === 1 ? '' : 'm'} ${missingToWin})`}
-      </button>
+        {/* Authoritative BINGO Action */}
+        <button
+          type="button"
+          disabled={claiming}
+          onClick={() => void handleClaim()}
+          className={`w-full rounded-xl py-4 text-base font-semibold transition ${
+            winState.won
+              ? 'studio-btn-gold'
+              : 'border border-white/12 bg-[#141720] text-[#9BA3B4] hover:border-white/25 hover:text-[#F4F5F7]'
+          }`}
+        >
+          {claiming
+            ? 'Validando cartela...'
+            : winState.won
+              ? 'Gritar Bingo agora'
+              : `Gritar Bingo (falta${missingToWin === 1 ? '' : 'm'} ${missingToWin})`}
+        </button>
+      </main>
     </div>
   );
 }

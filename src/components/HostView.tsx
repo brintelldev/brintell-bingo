@@ -5,6 +5,17 @@ import { BINGO_LETTERS, COLUMN_RANGES, formatBall } from '../../shared/bingo.js'
 import type { RoomSnapshot, WinPattern } from '../../shared/protocol.js';
 import { soundEngine } from '../engine3d/audio.js';
 import { getLetterColor } from '../engine3d/ballTexture.js';
+import {
+  BrintellMark,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  LogOutIcon,
+  QrCodeIcon,
+  RefreshIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+} from './Icons.js';
 import { StageCanvas } from './StageCanvas.js';
 
 interface HostViewProps {
@@ -21,9 +32,9 @@ interface HostViewProps {
 }
 
 const PATTERN_LABELS: Record<WinPattern, string> = {
-  line: 'Linha / Coluna / Diagonal',
-  four_corners: 'Quatro Cantos',
-  full_house: 'Cartela Cheia',
+  line: 'Linha, coluna ou diagonal',
+  four_corners: 'Quatro cantos',
+  full_house: 'Cartela cheia',
 };
 
 export function HostView({
@@ -58,7 +69,7 @@ export function HostView({
     void QRCode.toDataURL(joinUrl, {
       width: 320,
       margin: 2,
-      color: { dark: '#060913', light: '#F8FAFC' },
+      color: { dark: '#0A0B0E', light: '#F4F5F7' },
     })
       .then((url) => {
         if (active) setQrDataUrl(url);
@@ -84,21 +95,15 @@ export function HostView({
     [onlinePlayers],
   );
 
-  // Pop newly drawn cell in the 1-75 board
+  // Subtle confirmation pop on the newly drawn board cell
   useEffect(() => {
     if (!room.currentBall || !boardRef.current) return;
     const cell = boardRef.current.querySelector(`[data-ball="${room.currentBall}"]`);
     if (cell) {
       gsap.fromTo(
         cell,
-        { scale: 1.55, boxShadow: '0 0 28px rgba(0,212,255,0.95)' },
-        {
-          scale: 1,
-          boxShadow: '0 0 12px rgba(0,212,255,0.35)',
-          duration: 0.6,
-          ease: 'back.out(2)',
-          clearProps: 'transform,boxShadow',
-        },
+        { scale: 1.32 },
+        { scale: 1, duration: 0.45, ease: 'back.out(2)', clearProps: 'transform' },
       );
     }
   }, [room.currentBall, drawPulseKey]);
@@ -117,7 +122,6 @@ export function HostView({
     }
   }, [onDrawBall, room.drawnNumbers.length]);
 
-  // Keyboard shortcut: Space draws next ball
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (showQrModal || overlayOpen || e.repeat) return;
@@ -155,140 +159,170 @@ export function HostView({
 
   const handleReset = async () => {
     const confirmed = window.confirm(
-      'Iniciar uma nova rodada? As bolas sorteadas serão zeradas e novas cartelas serão distribuídas aos jogadores.',
+      'Iniciar uma nova rodada? As bolas sorteadas serão zeradas e novas cartelas serão distribuídas.',
     );
     if (!confirmed) return;
     await onResetRound(true);
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-4 px-4 py-4 sm:px-6">
-      {/* Top Bar */}
-      <header className="brintell-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 shadow-[0_0_12px_#00d4ff]" />
-            <span className="font-display text-lg font-bold tracking-wider text-white">
-              BRINTELL <span className="text-cyan-400">BINGO 3D</span>
+    <div className="flex min-h-screen flex-col bg-[#0A0B0E]">
+      {/* Architectural Studio Control Bar */}
+      <header className="border-b border-white/8 bg-[#0E1015]">
+        <div className="mx-auto flex w-full max-w-[1520px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <BrintellMark className="h-6 w-6 text-[#F4F5F7]" />
+              <span className="text-sm font-semibold tracking-tight text-[#F4F5F7]">
+                Brintell Bingo
+              </span>
+            </div>
+
+            <span className="hidden h-4 w-px bg-white/12 sm:block" />
+
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              title="Copiar link de convite da sala"
+              className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#1A1D26] px-2.5 py-1 text-xs transition hover:border-white/25"
+            >
+              <span className="text-[#9BA3B4]">Sala</span>
+              <span
+                data-testid="room-code"
+                className="font-mono text-sm font-semibold tracking-[0.16em] text-[#F4F5F7]"
+              >
+                {room.code}
+              </span>
+              {copied ? (
+                <CheckIcon className="h-3.5 w-3.5 text-[#34D399]" />
+              ) : (
+                <CopyIcon className="h-3.5 w-3.5 text-[#9BA3B4]" />
+              )}
+            </button>
+
+            <span className="font-mono text-xs text-[#9BA3B4] tabular-nums">
+              Rodada {room.round}
+            </span>
+
+            <span
+              title="PIN necessário caso precise reconectar o telão"
+              className="hidden font-mono text-xs text-[#666E80] tabular-nums md:inline"
+            >
+              PIN {hostPin}
             </span>
           </div>
-          <span className="hidden h-5 w-px bg-white/15 sm:block" />
-          <div className="flex items-center gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-1">
-            <span className="text-[11px] uppercase tracking-wider text-cyan-200/80">Sala</span>
-            <span className="font-mono text-base font-bold tracking-[0.2em] text-white">
-              {room.code}
-            </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Regra de vitória"
+              value={room.winPattern}
+              onChange={(e) => void onSetPattern(e.target.value as WinPattern)}
+              className="rounded-lg border border-white/12 bg-[#1A1D26] px-3 py-1.5 text-xs font-medium text-[#F4F5F7] hover:border-white/25"
+            >
+              {(Object.keys(PATTERN_LABELS) as WinPattern[]).map((key) => (
+                <option key={key} value={key}>
+                  {PATTERN_LABELS[key]}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1A1D26] px-3 py-1.5 text-xs font-medium text-[#F4F5F7] transition hover:border-white/25"
+            >
+              <QrCodeIcon className="h-4 w-4 text-[#9BA3B4]" />
+              <span>QR Code</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={muted ? 'Ativar som' : 'Silenciar som'}
+              className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1A1D26] px-2.5 py-1.5 text-xs font-medium text-[#D1D6E0] transition hover:border-white/25"
+            >
+              {muted ? (
+                <VolumeOffIcon className="h-4 w-4 text-[#9BA3B4]" />
+              ) : (
+                <VolumeOnIcon className="h-4 w-4 text-[#F4F5F7]" />
+              )}
+              <span className="hidden sm:inline">{muted ? 'Mudo' : 'Som'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-[#1A1D26] px-3 py-1.5 text-xs font-medium text-[#D1D6E0] transition hover:border-white/25"
+            >
+              <RefreshIcon className="h-3.5 w-3.5 text-[#9BA3B4]" />
+              <span>Nova rodada</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLeave}
+              aria-label="Sair da sala"
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-[#9BA3B4] transition hover:bg-white/6 hover:text-[#F4F5F7]"
+            >
+              <LogOutIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
           </div>
-          <span className="rounded-lg bg-slate-900/80 px-2.5 py-1 font-mono text-xs text-slate-300">
-            Rodada #{room.round}
-          </span>
-          <span
-            title="Guarde este PIN caso precise recarregar o telão"
-            className="hidden rounded-lg bg-slate-900/60 px-2.5 py-1 font-mono text-xs text-slate-400 md:inline-block"
-          >
-            PIN: {hostPin}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Regra de vitória"
-            value={room.winPattern}
-            onChange={(e) => void onSetPattern(e.target.value as WinPattern)}
-            className="rounded-xl border border-white/15 bg-slate-950/80 px-3 py-2 text-xs font-semibold text-slate-100 outline-none focus:border-cyan-400"
-          >
-            {(Object.keys(PATTERN_LABELS) as WinPattern[]).map((key) => (
-              <option key={key} value={key}>
-                {PATTERN_LABELS[key]}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setShowQrModal(true)}
-            className="rounded-xl border border-cyan-400/35 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25"
-          >
-            QR Code / Convite
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleMute}
-            className="rounded-xl border border-white/15 bg-slate-900/80 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-white/30"
-          >
-            {muted ? '🔇 Mudo' : '🔊 Som'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleReset}
-            className="rounded-xl border border-amber-400/35 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
-          >
-            Nova Rodada
-          </button>
-
-          <button
-            type="button"
-            onClick={onLeave}
-            className="rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-400 hover:text-white"
-          >
-            Sair
-          </button>
         </div>
       </header>
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-sm text-rose-200">
-          {error}
+        <div
+          role="alert"
+          className="mx-auto mt-3 w-full max-w-[1520px] px-4 sm:px-6"
+        >
+          <div className="rounded-xl border border-[#F06565]/35 bg-[#F06565]/10 px-4 py-2.5 text-sm text-[#FCA5A5]">
+            {error}
+          </div>
         </div>
       )}
 
-      {/* Main 16:9 Stage Grid */}
-      <main className="grid flex-1 gap-4 lg:grid-cols-12">
-        {/* Left: 3D Stage & Primary Draw Controls */}
-        <section className="brintell-glass relative flex flex-col justify-between overflow-hidden rounded-3xl p-4 sm:p-6 lg:col-span-6">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-cyan-400">
-                Brintell Data Core • Ao Vivo
-              </p>
-              <p className="text-xs text-slate-400">
+      {/* Broadcast Two-Column Canvas: Seamless 3D Stage (Left) + Hairline Control Rail (Right) */}
+      <main className="mx-auto grid w-full max-w-[1520px] flex-1 lg:grid-cols-12">
+        {/* Left: Seamless Borderless 3D Quantum Chamber */}
+        <section className="flex flex-col justify-between px-4 py-5 sm:px-6 lg:col-span-7 lg:py-6">
+          <div className="flex items-baseline justify-between gap-4">
+            <div className="flex items-baseline gap-3">
+              <span
+                data-testid="host-current-ball"
+                className={`text-2xl font-semibold tracking-tight text-[#F4F5F7] ${
+                  currentBallInfo ? 'font-mono tabular-nums' : 'font-sans'
+                }`}
+              >
+                {currentBallInfo ? currentBallInfo.label : 'Aguardando sorteio'}
+              </span>
+              <span className="font-mono text-sm text-[#9BA3B4] tabular-nums">
                 {room.drawnNumbers.length} de 75 bolas sorteadas
-              </p>
+              </span>
             </div>
 
-            {currentBallInfo && (
-              <div
-                className="flex items-center gap-2 rounded-2xl border px-3.5 py-1.5 font-mono text-lg font-bold text-white"
-                style={{
-                  borderColor: `${getLetterColor(currentBallInfo.letter)}88`,
-                  background: `${getLetterColor(currentBallInfo.letter)}22`,
-                }}
-              >
-                <span>{currentBallInfo.label}</span>
-              </div>
+            {almostCount > 0 && (
+              <span className="rounded-md border border-[#E5A93B]/45 bg-[#E5A93B]/12 px-2.5 py-1 text-xs font-medium text-[#F3C969]">
+                {almostCount} {almostCount === 1 ? 'pessoa' : 'pessoas'} a 1 bola do bingo
+              </span>
             )}
           </div>
 
-          <div className="relative my-2 h-[330px] w-full sm:h-[400px] lg:flex-1 lg:min-h-[380px]">
+          <div className="relative my-2 h-[340px] w-full sm:h-[430px] lg:flex-1 lg:min-h-[420px]">
             <StageCanvas
               currentBall={room.currentBall}
               drawPulseKey={drawPulseKey}
               celebrationKey={celebrationKey}
-              className="h-full w-full rounded-2xl border border-cyan-400/15"
+              className="h-full w-full"
             />
           </div>
 
-          {/* Recent balls + Draw CTA */}
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs uppercase tracking-wider text-slate-400">
-                Últimas bolas
-              </span>
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/8 pt-4">
+              <span className="text-xs font-medium text-[#9BA3B4]">Últimas bolas</span>
+              <div className="flex items-center gap-1.5">
                 {recentBalls.length === 0 ? (
-                  <span className="text-xs text-slate-500">Nenhuma bola sorteada ainda</span>
+                  <span className="text-xs text-[#666E80]">Nenhuma sorteada ainda</span>
                 ) : (
                   recentBalls.map((num, idx) => {
                     const info = formatBall(num);
@@ -296,16 +330,12 @@ export function HostView({
                     return (
                       <span
                         key={num}
-                        className={`rounded-xl px-2.5 py-1 font-mono text-xs font-bold ${
+                        className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${
                           idx === 0
-                            ? 'text-white ring-2'
-                            : 'bg-slate-900/80 text-slate-300'
+                            ? 'bg-[#1A1D26] text-[#F4F5F7] border'
+                            : 'bg-[#12141A] text-[#9BA3B4]'
                         }`}
-                        style={
-                          idx === 0
-                            ? { background: `${accent}33`, borderColor: accent }
-                            : undefined
-                        }
+                        style={idx === 0 ? { borderColor: accent } : undefined}
                       >
                         {info.label}
                       </span>
@@ -319,17 +349,17 @@ export function HostView({
               type="button"
               disabled={drawingCooldown || room.drawnNumbers.length >= 75}
               onClick={() => void handleDraw()}
-              className="brintell-btn-primary flex w-full items-center justify-center gap-3 rounded-2xl py-4 font-display text-lg font-bold tracking-wide text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="studio-btn-primary flex w-full items-center justify-center gap-3 rounded-xl py-4 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-50"
             >
               <span>
                 {room.drawnNumbers.length >= 75
                   ? 'Todas as 75 bolas foram sorteadas'
                   : drawingCooldown
                     ? 'Sorteando...'
-                    : 'Sortear Próxima Bola'}
+                    : 'Sortear próxima bola'}
               </span>
               {room.drawnNumbers.length < 75 && (
-                <kbd className="hidden rounded-lg bg-black/25 px-2 py-0.5 font-mono text-xs font-medium text-cyan-100 sm:inline">
+                <kbd className="hidden rounded border border-white/20 bg-black/20 px-2 py-0.5 font-mono text-xs font-medium text-white/90 sm:inline">
                   Espaço
                 </kbd>
               )}
@@ -337,17 +367,13 @@ export function HostView({
           </div>
         </section>
 
-        {/* Right: 1-75 Master Board + Live Players */}
-        <section className="flex flex-col gap-4 lg:col-span-6">
+        {/* Right Architectural Rail: Board 1-75 + Online Participants */}
+        <aside className="flex flex-col border-t border-white/8 bg-[#0E1015]/60 lg:col-span-5 lg:border-l lg:border-t-0">
           {/* 1-75 Board */}
-          <div ref={boardRef} className="brintell-glass rounded-3xl p-4 sm:p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold uppercase tracking-widest text-slate-200">
-                Painel Geral 1–75
-              </h2>
-              <span className="font-mono text-xs text-cyan-300">
-                Regra: {PATTERN_LABELS[room.winPattern]}
-              </span>
+          <div ref={boardRef} className="border-b border-white/8 p-4 sm:p-6">
+            <div className="mb-4 flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#F4F5F7]">Quadro 1–75</h2>
+              <span className="text-xs text-[#9BA3B4]">{PATTERN_LABELS[room.winPattern]}</span>
             </div>
 
             <div className="space-y-2">
@@ -356,10 +382,10 @@ export function HostView({
                 const accent = getLetterColor(letter);
                 const nums = Array.from({ length: max - min + 1 }, (_, i) => min + i);
                 return (
-                  <div key={letter} className="grid grid-cols-[2.2rem_1fr] items-center gap-2">
+                  <div key={letter} className="grid grid-cols-[1.8rem_1fr] items-center gap-2">
                     <div
-                      className="flex h-8 w-8 items-center justify-center rounded-lg font-display text-sm font-bold text-slate-950"
-                      style={{ background: accent }}
+                      className="flex h-7 w-7 items-center justify-center rounded-md font-mono text-xs font-semibold text-[#0A0B0E]"
+                      style={{ backgroundColor: accent }}
                     >
                       {letter}
                     </div>
@@ -371,21 +397,13 @@ export function HostView({
                           <div
                             key={n}
                             data-ball={n}
-                            className={`flex h-8 items-center justify-center rounded-lg font-mono text-xs font-bold transition ${
+                            className={`flex h-7 items-center justify-center rounded font-mono text-[11px] font-semibold tabular-nums transition ${
                               isCurrent
-                                ? 'bg-white text-slate-950 ring-2 ring-cyan-300'
+                                ? 'bg-[#F4F5F7] text-[#0A0B0E]'
                                 : isDrawn
-                                  ? 'text-white'
-                                  : 'bg-slate-950/60 text-slate-600'
+                                  ? 'bg-[#1F2433] text-[#F4F5F7] border border-white/15'
+                                  : 'bg-[#12141A] text-white/22'
                             }`}
-                            style={
-                              isDrawn && !isCurrent
-                                ? {
-                                    background: `${accent}30`,
-                                    border: `1px solid ${accent}77`,
-                                  }
-                                : undefined
-                            }
                           >
                             {String(n).padStart(2, '0')}
                           </div>
@@ -398,63 +416,56 @@ export function HostView({
             </div>
           </div>
 
-          {/* Players & Tension Monitor */}
-          <div className="brintell-glass flex flex-1 flex-col rounded-3xl p-4 sm:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <h2 className="font-display text-sm font-bold uppercase tracking-widest text-slate-200">
-                  Participantes ({onlinePlayers.length} online)
-                </h2>
-                {almostCount > 0 && (
-                  <span className="animate-pulse rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-                    🔥 {almostCount} a 1 bola do BINGO!
-                  </span>
-                )}
-              </div>
+          {/* Participants List */}
+          <div className="flex flex-1 flex-col p-4 sm:p-6">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#F4F5F7]">
+                Participantes ({onlinePlayers.length} online)
+              </h2>
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="text-xs font-semibold text-cyan-300 hover:underline"
+                className="text-xs font-medium text-[#6B9BFF] underline-offset-4 hover:underline"
               >
-                {copied ? '✓ Link copiado!' : 'Copiar link da sala'}
+                {copied ? 'Link copiado' : 'Copiar link'}
               </button>
             </div>
 
             {room.players.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
-                <p className="text-sm text-slate-300">
-                  Compartilhe o código <span className="font-mono font-bold text-cyan-300">{room.code}</span> ou abra o QR Code para o time entrar.
-                </p>
+              <div className="flex flex-1 items-center justify-center py-8 text-center text-sm text-[#9BA3B4]">
+                Compartilhe o código{' '}
+                <span className="mx-1.5 font-mono font-semibold text-[#F4F5F7]">{room.code}</span>{' '}
+                ou abra o QR Code para a equipe entrar.
               </div>
             ) : (
-              <div className="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
+              <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto pr-1">
                 {room.players.map((p) => (
                   <div
                     key={p.id}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
                       p.missingToWin === 0
-                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                        ? 'border-[#E5A93B]/60 bg-[#E5A93B]/14 text-[#F3C969]'
                         : p.missingToWin === 1
-                          ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
-                          : 'border-white/10 bg-slate-950/60 text-slate-200'
+                          ? 'border-[#2E6BFF]/50 bg-[#2E6BFF]/12 text-[#F4F5F7]'
+                          : 'border-white/8 bg-[#12141A] text-[#D1D6E0]'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          p.connected ? 'bg-emerald-400' : 'bg-slate-600'
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          p.connected ? 'bg-[#34D399]' : 'bg-[#666E80]'
                         }`}
                       />
                       <span className="truncate font-medium">{p.name}</span>
                     </div>
                     {p.missingToWin === 1 && (
-                      <span className="ml-1 shrink-0 font-mono text-[10px] font-bold text-amber-300">
-                        -1!
+                      <span className="ml-2 shrink-0 font-mono text-[11px] font-semibold text-[#E5A93B]">
+                        Falta 1
                       </span>
                     )}
                     {p.missingToWin === 0 && (
-                      <span className="ml-1 shrink-0 font-mono text-[10px] font-bold text-amber-200">
-                        BINGO
+                      <span className="ml-2 shrink-0 font-mono text-[11px] font-semibold text-[#E5A93B]">
+                        Bingo
                       </span>
                     )}
                   </div>
@@ -462,48 +473,58 @@ export function HostView({
               </div>
             )}
           </div>
-        </section>
+        </aside>
       </main>
 
       {/* QR Code Modal */}
       {showQrModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
           onClick={() => setShowQrModal(false)}
         >
           <div
-            className="brintell-glass w-full max-w-md rounded-3xl p-6 text-center"
+            className="studio-panel relative w-full max-w-sm rounded-2xl p-6 text-center"
             onClick={(e) => e.stopPropagation()}
           >
-            <p className="font-mono text-xs uppercase tracking-[0.25em] text-cyan-400">
-              Brintell • Confraternização
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              aria-label="Fechar"
+              className="absolute right-4 top-4 rounded-lg p-1.5 text-[#9BA3B4] hover:bg-white/8 hover:text-[#F4F5F7]"
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+
+            <h3 className="text-lg font-semibold text-[#F4F5F7]">Entrar pelo celular</h3>
+            <p className="mt-1 text-sm text-[#9BA3B4]">
+              Aponte a câmera para o QR Code ou digite o código abaixo.
             </p>
-            <h3 className="mt-1 font-display text-2xl font-bold text-white">
-              Aponte a câmera e jogue!
-            </h3>
+
             {qrDataUrl && (
-              <div className="mx-auto my-5 inline-block rounded-2xl bg-white p-3 shadow-[0_0_40px_rgba(0,212,255,0.3)]">
-                <img src={qrDataUrl} alt={`QR Code da sala ${room.code}`} className="h-60 w-60" />
+              <div className="mx-auto my-5 inline-block rounded-xl bg-[#F4F5F7] p-3">
+                <img src={qrDataUrl} alt={`QR Code da sala ${room.code}`} className="h-56 w-56" />
               </div>
             )}
-            <div className="rounded-xl border border-cyan-400/30 bg-slate-950/80 px-4 py-2.5">
-              <p className="text-[11px] uppercase tracking-widest text-slate-400">Código da Sala</p>
-              <p className="font-mono text-3xl font-bold tracking-[0.25em] text-cyan-300">
+
+            <div className="rounded-xl border border-white/10 bg-[#1A1D26] px-4 py-2.5">
+              <p className="text-xs text-[#9BA3B4]">Código da sala</p>
+              <p className="font-mono text-2xl font-semibold tracking-[0.22em] text-[#F4F5F7]">
                 {room.code}
               </p>
             </div>
+
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="brintell-btn-primary flex-1 rounded-xl py-2.5 text-sm font-bold text-white"
+                className="studio-btn-primary flex-1 rounded-xl py-2.5 text-sm font-semibold"
               >
-                {copied ? '✓ Link Copiado!' : 'Copiar Link'}
+                {copied ? 'Link copiado' : 'Copiar link'}
               </button>
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="rounded-xl border border-white/15 bg-slate-900 px-4 py-2.5 text-sm text-slate-300 hover:text-white"
+                className="rounded-xl border border-white/12 bg-[#1A1D26] px-4 py-2.5 text-sm font-medium text-[#D1D6E0] hover:border-white/25"
               >
                 Fechar
               </button>

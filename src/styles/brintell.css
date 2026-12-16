@@ -73,12 +73,12 @@ body {
 @keyframes bingoPulse {
   0%,
   100% {
-    box-shadow: 0 0 24px rgba(245, 158, 11, 0.42);
-    transform: scale(1);
+    box-shadow: 0 0 24px rgba(245, 158, 11, 0.45);
+    filter: brightness(1);
   }
   50% {
-    box-shadow: 0 0 42px rgba(245, 158, 11, 0.78);
-    transform: scale(1.02);
+    box-shadow: 0 0 46px rgba(245, 158, 11, 0.85);
+    filter: brightness(1.1);
   }
 }
 

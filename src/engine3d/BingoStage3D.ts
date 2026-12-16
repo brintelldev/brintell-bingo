@@ -383,6 +383,10 @@ export class BingoStage3D {
   private animate = (now: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.animate);
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.lastTime = now;
+      return;
+    }
 
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;

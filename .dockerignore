@@ -5,5 +5,8 @@ data
 .superpowers
 docs
 tests
+e2e
+playwright-report
+test-results
 *.log
 .DS_Store

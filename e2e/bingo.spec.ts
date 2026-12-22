@@ -61,6 +61,13 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
     });
 
     await expect(page.getByText('Rodada 1')).toBeVisible();
+
+    // O PIN não pode aparecer na projeção sem o apresentador pedir
+    await expect(page.getByText('2026')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Mostrar PIN' }).click();
+    await expect(page.getByText('PIN 2026')).toBeVisible();
+    await page.getByRole('button', { name: 'Ocultar PIN' }).click();
+    await expect(page.getByText('2026')).toHaveCount(0);
     await expect(page.getByText('0 de 75 bolas sorteadas')).toBeVisible();
     await expect(page.locator('[data-ball="1"]')).toBeVisible();
     await expect(page.locator('[data-ball="75"]')).toBeVisible();

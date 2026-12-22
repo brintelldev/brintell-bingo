@@ -52,6 +52,7 @@ export function createAppServer(options?: {
   const corsOrigin =
     process.env.CORS_ORIGIN || (process.env.NODE_ENV === 'production' ? false : true);
   const io = new SocketIOServer(httpServer, {
+    maxHttpBufferSize: 10_000, // as mensagens do jogo têm poucas centenas de bytes
     cors: {
       origin: corsOrigin,
       methods: ['GET', 'POST'],

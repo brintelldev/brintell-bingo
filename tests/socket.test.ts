@@ -10,6 +10,7 @@ import type {
   WinnerBroadcastPayload,
 } from '../shared/protocol.js';
 import { PIN_LOCKED_ERROR } from '../shared/protocol.js';
+import { generateCard } from '../shared/bingo.js';
 import { createAppServer } from '../server/index.js';
 
 function emitAck<T>(socket: Socket, event: string, payload?: unknown): Promise<ActionResult<T>> {
@@ -260,6 +261,46 @@ describe('server/socket authoritative multiplayer flows', () => {
     const later = Date.now() + 61_000;
     vi.spyOn(Date, 'now').mockReturnValue(later);
     expect((await emitAck(attacker, 'host:auth', { roomCode, hostPin })).ok).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it('ignores an oversized player token', async () => {
+    const { appServer, connect, roomCode } = await roomWithHost();
+    await emitAck(await connect(), 'room:join', { roomCode, name: 'Ana', playerToken: 'x'.repeat(5000) });
+    expect(appServer.store.listPlayers(roomCode)[0].token.length).toBeLessThanOrEqual(64);
+  });
+
+  it('drops the connection on an oversized message', async () => {
+    const { connect } = await setupServerAndClients();
+    const attacker = await connect();
+    const dropped = waitForEvent<string>(attacker, 'disconnect');
+    attacker.emit('room:join', { name: 'x'.repeat(20_000) });
+    expect(await dropped).toMatch(/transport/);
+  });
+
+  it('caps a room at 100 players but still lets existing ones back in', async () => {
+    const { appServer, connect, roomCode } = await roomWithHost();
+    for (let i = 0; i < 100; i++) appServer.store.upsertPlayer(roomCode, `t${i}`, `P${i}`, generateCard());
+    const s = await connect();
+    const extra = await emitAck(s, 'room:join', { roomCode, name: 'Extra' });
+    expect(extra.error).toMatch(/cheia/);
+    expect((await emitAck(s, 'room:join', { roomCode, name: 'P7', playerToken: 't7' })).ok).toBe(true);
+  });
+
+  it('limits each address to 10 new rooms per hour, using the proxy X-Real-IP', async () => {
+    const { baseUrl } = await setupServerAndClients();
+    const from = async (ip: string) => {
+      const s = createClient(baseUrl, { transports: ['websocket'], extraHeaders: { 'x-real-ip': ip } });
+      cleanups.push(async () => void s.disconnect());
+      await new Promise<void>((resolve) => s.once('connect', resolve));
+      return s;
+    };
+    const one = await from('10.0.0.1');
+    for (let i = 0; i < 10; i++) expect((await emitAck(one, 'room:create', {})).ok).toBe(true);
+    expect((await emitAck(one, 'room:create', {})).error).toMatch(/Muitas salas/);
+    expect((await emitAck(await from('10.0.0.2'), 'room:create', {})).ok).toBe(true);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_001);
+    expect((await emitAck(one, 'room:create', {})).ok).toBe(true);
     vi.restoreAllMocks();
   });
 });

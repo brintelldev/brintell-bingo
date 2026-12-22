@@ -50,6 +50,7 @@ export function HostView({
   onLeave,
 }: HostViewProps) {
   const [drawingCooldown, setDrawingCooldown] = useState(false);
+  const [showPin, setShowPin] = useState(false);
   const drawLockRef = useRef(false);
   const [muted, setMuted] = useState(() => soundEngine.isMuted());
   const [showQrModal, setShowQrModal] = useState(false);
@@ -204,12 +205,15 @@ export function HostView({
               Rodada {room.round}
             </span>
 
-            <span
-              title="PIN necessário caso precise reconectar o telão"
-              className="hidden font-mono text-xs text-[#666E80] tabular-nums md:inline"
+            <button
+              type="button"
+              onClick={() => setShowPin((v) => !v)}
+              title="PIN necessário caso precise reconectar o telão. Não mostre na projeção."
+              aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+              className="hidden font-mono text-xs text-[#666E80] tabular-nums hover:text-[#D1D6E0] md:inline"
             >
-              PIN {hostPin}
-            </span>
+              PIN {showPin ? hostPin : '••••'}
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

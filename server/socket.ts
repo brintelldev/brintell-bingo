@@ -36,6 +36,9 @@ function sanitizeName(raw: unknown): string {
   return raw.trim().replace(/\s+/g, ' ').slice(0, 28);
 }
 
+const MAX_PLAYERS_PER_ROOM = 100;
+const MAX_ROOMS_PER_HOUR = 10;
+
 function sanitizePin(raw: unknown): string {
   if (typeof raw !== 'string' && typeof raw !== 'number') return '';
   return String(raw).trim().slice(0, 12);
@@ -87,6 +90,19 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
       winners,
       round: room.round,
     };
+  }
+
+  // ponytail: contador em memória por endereço (zera no restart e não expira entradas antigas)
+  const roomsCreated = new Map<string, number[]>();
+
+  function allowRoomCreation(socket: Socket): boolean {
+    // X-Real-IP é sobrescrito pelo nginx; o container só escuta em 127.0.0.1
+    const ip = String(socket.handshake.headers['x-real-ip'] || socket.handshake.address);
+    const recent = (roomsCreated.get(ip) ?? []).filter((t) => Date.now() - t < 3_600_000);
+    const allowed = recent.length < MAX_ROOMS_PER_HOUR;
+    if (allowed) recent.push(Date.now());
+    roomsCreated.set(ip, recent);
+    return allowed;
   }
 
   function trackPlayerSocket(socket: Socket, identity: SocketIdentity): void {
@@ -184,6 +200,11 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
           code = generateRoomCode(() => randomInt(0, 1_000_000) / 1_000_000);
         }
 
+        if (!allowRoomCreation(socket)) {
+          ack?.({ ok: false, error: 'Muitas salas criadas a partir desta rede. Tente de novo em uma hora.' });
+          return;
+        }
+
         leaveCurrentRooms(socket);
         store.createRoom(code, hostPin, winPattern);
         socket.join(code);
@@ -238,10 +259,16 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
           return;
         }
 
-        const token =
-          typeof payload?.playerToken === 'string' && payload.playerToken.trim()
-            ? payload.playerToken.trim()
-            : randomUUID();
+        const sent = typeof payload?.playerToken === 'string' ? payload.playerToken.trim() : '';
+        const token = sent && sent.length <= 64 ? sent : randomUUID();
+
+        if (
+          !store.getPlayerByToken(room.code, token) &&
+          store.listPlayers(room.code).length >= MAX_PLAYERS_PER_ROOM
+        ) {
+          ack?.({ ok: false, error: `Sala cheia (${MAX_PLAYERS_PER_ROOM} participantes).` });
+          return;
+        }
 
         const card = generateCard(() => randomInt(0, 1_000_000) / 1_000_000);
         const player = store.upsertPlayer(room.code, token, name, card);

@@ -46,7 +46,7 @@ docker compose up -d --build
 3. Verifique a saúde do serviço:
 
 ```bash
-curl http://127.0.0.1:3000/api/health
+curl http://127.0.0.1:8092/api/health
 ```
 
 ### Exemplo de Reverse Proxy com HTTPS + WebSocket (Nginx)
@@ -57,7 +57,7 @@ server {
     server_name bingo.brintell.com.br;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:8092;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -68,7 +68,7 @@ server {
 }
 ```
 
-*(Se usar **Caddy**, basta `bingo.brintell.com.br { reverse_proxy 127.0.0.1:3000 }` — o suporte a WebSocket e HTTPS é automático.)*
+*(Se usar **Caddy**, basta `bingo.brintell.com.br { reverse_proxy 127.0.0.1:8092 }` — o suporte a WebSocket e HTTPS é automático.)*
 
 ## Personalização de Cores e Marca
 

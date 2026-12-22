@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { generateCard } from '../shared/bingo.js';
 import { SqliteRoomStore } from '../server/db.js';
@@ -74,5 +78,16 @@ describe('server/db SqliteRoomStore', () => {
     expect(reset?.status).toBe('waiting');
     expect(store.listWinners('BRIN26')).toHaveLength(0);
     expect(store.listPlayers('BRIN26')[0].card).toEqual(regenerated);
+  });
+
+  it('opens a database created before eligible_round existed', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'bingo-')), 'old.db');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE players (id TEXT PRIMARY KEY, token TEXT NOT NULL, room_code TEXT NOT NULL,
+      name TEXT NOT NULL, card_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(room_code, token))`);
+    old.close();
+    store = new SqliteRoomStore(path);
+    store.createRoom('BRIN26', '1234', 'line');
+    expect(store.upsertPlayer('BRIN26', 't', 'Ana', generateCard()).eligibleRound).toBe(1);
   });
 });

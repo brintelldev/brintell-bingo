@@ -25,6 +25,7 @@ export function App() {
       ) : bingo.role === 'player' && bingo.room && bingo.playerCard ? (
         <PlayerView
           room={bingo.room}
+          playerId={bingo.playerId}
           playerName={bingo.playerName}
           card={bingo.playerCard}
           markedNumbers={bingo.markedNumbers}

@@ -16,6 +16,8 @@ export interface PlayerSummary {
   name: string;
   connected: boolean;
   missingToWin: number;
+  /** false = cartela criada com a rodada em andamento; só vale na próxima. */
+  eligible: boolean;
 }
 
 export interface WinnerRecord {
@@ -65,3 +67,5 @@ export interface WinnerBroadcastPayload {
   room: RoomSnapshot;
   winner: WinnerRecord;
 }
+
+export const PIN_LOCKED_ERROR = 'Muitas tentativas de PIN. Aguarde um minuto.';

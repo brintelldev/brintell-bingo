@@ -91,7 +91,7 @@ export function HostView({
     [room.players],
   );
   const almostCount = useMemo(
-    () => onlinePlayers.filter((p) => p.missingToWin === 1).length,
+    () => onlinePlayers.filter((p) => p.eligible && p.missingToWin === 1).length,
     [onlinePlayers],
   );
 
@@ -443,9 +443,9 @@ export function HostView({
                   <div
                     key={p.id}
                     className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
-                      p.missingToWin === 0
+                      p.eligible && p.missingToWin === 0
                         ? 'border-[#E5A93B]/60 bg-[#E5A93B]/14 text-[#F3C969]'
-                        : p.missingToWin === 1
+                        : p.eligible && p.missingToWin === 1
                           ? 'border-[#2E6BFF]/50 bg-[#2E6BFF]/12 text-[#F4F5F7]'
                           : 'border-white/8 bg-[#12141A] text-[#D1D6E0]'
                     }`}
@@ -458,12 +458,17 @@ export function HostView({
                       />
                       <span className="truncate font-medium">{p.name}</span>
                     </div>
-                    {p.missingToWin === 1 && (
+                    {p.eligible && p.missingToWin === 1 && (
                       <span className="ml-2 shrink-0 font-mono text-[11px] font-semibold text-[#E5A93B]">
                         Falta 1
                       </span>
                     )}
-                    {p.missingToWin === 0 && (
+                    {!p.eligible && (
+                      <span className="ml-2 shrink-0 font-mono text-[11px] text-[#9BA3B4]">
+                        Próxima
+                      </span>
+                    )}
+                    {p.eligible && p.missingToWin === 0 && (
                       <span className="ml-2 shrink-0 font-mono text-[11px] font-semibold text-[#E5A93B]">
                         Bingo
                       </span>

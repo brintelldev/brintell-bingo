@@ -11,10 +11,13 @@ import type {
   WinnerBroadcastPayload,
   WinnerRecord,
 } from '../../shared/protocol.js';
+import { PIN_LOCKED_ERROR } from '../../shared/protocol.js';
 import { soundEngine } from '../engine3d/audio.js';
 
 const STORAGE_KEY = 'brintell_bingo_session_v1';
 const ACK_TIMEOUT_MS = 8000;
+// Sobrevive ao "Sair": voltar para a sala devolve a mesma cartela
+const tokenKey = (roomCode: string) => `brintell_bingo_token_${roomCode}`;
 
 interface SavedSession {
   role: 'host' | 'player';
@@ -174,7 +177,7 @@ export function useBingoSocket() {
                 sessionRef.current = updated;
                 saveSession(updated);
               }
-            } else if (!err) {
+            } else if (!err && res?.error !== PIN_LOCKED_ERROR) {
               resetLocalState();
             }
           },
@@ -339,11 +342,12 @@ export function useBingoSocket() {
       setBusy(true);
       setError(null);
       const normalized = roomCode.trim().toUpperCase();
-      const existingToken =
-        sessionRef.current?.role === 'player' &&
-        sessionRef.current.roomCode === normalized
-          ? sessionRef.current.playerToken
-          : undefined;
+      let existingToken: string | undefined;
+      try {
+        existingToken = localStorage.getItem(tokenKey(normalized)) ?? undefined;
+      } catch {
+        // Ignore private-mode storage restrictions
+      }
 
       const res = await emitAck<JoinRoomResponse>('room:join', {
         roomCode: normalized,
@@ -379,6 +383,11 @@ export function useBingoSocket() {
       };
       sessionRef.current = saved;
       saveSession(saved);
+      try {
+        localStorage.setItem(tokenKey(saved.roomCode), res.data.playerToken);
+      } catch {
+        // Ignore private-mode storage restrictions
+      }
       return true;
     },
     [emitAck],

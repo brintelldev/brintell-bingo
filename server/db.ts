@@ -20,6 +20,7 @@ export interface StoredPlayer {
   roomCode: string;
   name: string;
   card: BingoCard;
+  eligibleRound: number;
   createdAt: string;
 }
 
@@ -39,6 +40,7 @@ interface PlayerRow {
   room_code: string;
   name: string;
   card_json: string;
+  eligible_round: number;
   created_at: string;
 }
 
@@ -83,6 +85,7 @@ export class SqliteRoomStore {
         room_code TEXT NOT NULL,
         name TEXT NOT NULL,
         card_json TEXT NOT NULL,
+        eligible_round INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL,
         UNIQUE(room_code, token),
         FOREIGN KEY (room_code) REFERENCES rooms(code) ON DELETE CASCADE
@@ -104,6 +107,12 @@ export class SqliteRoomStore {
       CREATE INDEX IF NOT EXISTS idx_players_room ON players(room_code);
       CREATE INDEX IF NOT EXISTS idx_winners_room_round ON winners(room_code, round);
     `);
+
+    // Bancos criados antes da coluna existir
+    const columns = this.db.prepare('PRAGMA table_info(players)').all() as { name: string }[];
+    if (!columns.some((c) => c.name === 'eligible_round')) {
+      this.db.exec('ALTER TABLE players ADD COLUMN eligible_round INTEGER NOT NULL DEFAULT 1');
+    }
   }
 
   private mapRoom(row: RoomRow | undefined): StoredRoom | null {
@@ -127,6 +136,7 @@ export class SqliteRoomStore {
       roomCode: row.room_code,
       name: row.name,
       card: JSON.parse(row.card_json) as BingoCard,
+      eligibleRound: row.eligible_round,
       createdAt: row.created_at,
     };
   }
@@ -201,14 +211,17 @@ export class SqliteRoomStore {
       return { ...existing, name };
     }
 
+    // Cartela nova com bolas já sorteadas só vale na próxima rodada, senão dá para escolher cartela
+    const room = this.getRoom(normalized);
+    const eligibleRound = room ? room.round + (room.drawnNumbers.length > 0 ? 1 : 0) : 1;
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     this.db
       .prepare(
-        `INSERT INTO players (id, token, room_code, name, card_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO players (id, token, room_code, name, card_json, eligible_round, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, token, normalized, name, JSON.stringify(card), createdAt);
+      .run(id, token, normalized, name, JSON.stringify(card), eligibleRound, createdAt);
 
     return {
       id,
@@ -216,6 +229,7 @@ export class SqliteRoomStore {
       roomCode: normalized,
       name,
       card,
+      eligibleRound,
       createdAt,
     };
   }

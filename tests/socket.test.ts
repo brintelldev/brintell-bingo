@@ -1,5 +1,5 @@
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { io as createClient, type Socket } from 'socket.io-client';
 import type {
   ActionResult,
@@ -9,6 +9,7 @@ import type {
   RoomSnapshot,
   WinnerBroadcastPayload,
 } from '../shared/protocol.js';
+import { PIN_LOCKED_ERROR } from '../shared/protocol.js';
 import { createAppServer } from '../server/index.js';
 
 function emitAck<T>(socket: Socket, event: string, payload?: unknown): Promise<ActionResult<T>> {
@@ -205,5 +206,60 @@ describe('server/socket authoritative multiplayer flows', () => {
     });
     await new Promise((r) => setTimeout(r, 40));
     expect(receivedOldBall).toBe(false);
+  });
+
+  async function roomWithHost(hostPin = '4321') {
+    const ctx = await setupServerAndClients();
+    const host = await ctx.connect();
+    const created = await emitAck<CreateRoomResponse>(host, 'room:create', { hostPin });
+    return { ...ctx, host, hostPin, roomCode: created.data!.room.code };
+  }
+
+  it('survives a message whose ack is not a function', async () => {
+    const { connect } = await roomWithHost();
+    const attacker = await connect();
+    for (const event of ['room:create', 'host:auth', 'room:join', 'host:draw', 'host:set-pattern',
+      'host:reset-round', 'player:claim-bingo', 'room:leave']) {
+      attacker.emit(event, {}, 'not-a-callback');
+    }
+    const res = await emitAck(attacker, 'room:join', { roomCode: 'ZZZZZZ', name: 'Ana' });
+    expect(res.error).toMatch(/não encontrada/);
+  });
+
+  it('gives a card that joins mid-round the right to win only from the next round', async () => {
+    const { appServer, connect, host, hostPin, roomCode } = await roomWithHost();
+    await emitAck(host, 'host:draw', { roomCode, hostPin });
+
+    const late = await connect();
+    const joined = await emitAck<JoinRoomResponse>(late, 'room:join', { roomCode, name: 'Atrasada' });
+    const { playerToken, card } = joined.data!;
+    expect(joined.data!.room.players[0].eligible).toBe(false);
+
+    const winTopRow = () => card[0].forEach((n) => appServer.store.appendDrawnNumber(roomCode, n));
+    winTopRow();
+    const early = await emitAck(late, 'player:claim-bingo', { roomCode, playerToken });
+    expect(early.error).toMatch(/próxima rodada/);
+
+    const reset = await emitAck<RoomSnapshot>(host, 'host:reset-round', { roomCode, hostPin });
+    expect(reset.data!.players[0].eligible).toBe(true);
+    winTopRow();
+    const claim = await emitAck(late, 'player:claim-bingo', { roomCode, playerToken });
+    expect(claim.ok).toBe(true);
+  });
+
+  it('locks PIN guessing for a minute without stopping the real host', async () => {
+    const { connect, host, hostPin, roomCode } = await roomWithHost();
+    const attacker = await connect();
+    for (let i = 0; i < 10; i++) {
+      await emitAck(attacker, 'host:auth', { roomCode, hostPin: '0000' });
+    }
+    const locked = await emitAck(attacker, 'host:auth', { roomCode, hostPin });
+    expect(locked.error).toBe(PIN_LOCKED_ERROR);
+    expect((await emitAck(host, 'host:draw', { roomCode, hostPin })).ok).toBe(true);
+
+    const later = Date.now() + 61_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    expect((await emitAck(attacker, 'host:auth', { roomCode, hostPin })).ok).toBe(true);
+    vi.restoreAllMocks();
   });
 });

@@ -15,6 +15,7 @@ import { StageCanvas } from './StageCanvas.js';
 
 interface PlayerViewProps {
   room: RoomSnapshot;
+  playerId: string;
   playerName: string;
   card: BingoCard;
   markedNumbers: number[];
@@ -34,6 +35,7 @@ const PATTERN_LABELS: Record<WinPattern, string> = {
 
 export function PlayerView({
   room,
+  playerId,
   playerName,
   card,
   markedNumbers,
@@ -50,6 +52,7 @@ export function PlayerView({
   const [claiming, setClaiming] = useState(false);
   const prevMissingRef = useRef<number>(99);
 
+  const waitingNextRound = room.players.find((p) => p.id === playerId)?.eligible === false;
   const drawnSet = useMemo(() => new Set(room.drawnNumbers), [room.drawnNumbers]);
   const markedSet = useMemo(() => new Set(markedNumbers), [markedNumbers]);
   const currentBallInfo = room.currentBall ? formatBall(room.currentBall) : null;
@@ -231,7 +234,12 @@ export function PlayerView({
         </section>
 
         {/* Urgency or Feedback Notice */}
-        {missingToWin === 1 && (
+        {waitingNextRound && (
+          <div className="rounded-xl border border-white/14 bg-[#1A1D26] px-4 py-2.5 text-center text-sm text-[#D1D6E0]">
+            Você entrou com a rodada em andamento. Sua cartela vale a partir da próxima.
+          </div>
+        )}
+        {missingToWin === 1 && !waitingNextRound && (
           <div className="rounded-xl border border-[#E5A93B]/50 bg-[#E5A93B]/12 px-4 py-2.5 text-center text-sm font-medium text-[#F3C969]">
             Falta apenas 1 número para completar sua cartela.
           </div>

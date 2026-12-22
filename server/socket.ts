@@ -6,6 +6,7 @@ import {
   generateCard,
   generateRoomCode,
 } from '../shared/bingo.js';
+import { PIN_LOCKED_ERROR } from '../shared/protocol.js';
 import type {
   ActionResult,
   BallDrawnPayload,
@@ -44,6 +45,8 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
   const socketIdentity = new Map<string, SocketIdentity>();
   const connectedPlayerSockets = new Map<string, Set<string>>();
   const drawingLocks = new Set<string>();
+  // ponytail: contador em memória por sala (zera no restart); por IP exigiria confiar no proxy
+  const pinGuesses = new Map<string, { failures: number; lockedUntil: number }>();
 
   function getConnectedPlayerIds(roomCode: string): Set<string> {
     const ids = new Set<string>();
@@ -65,6 +68,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
       name: player.name,
       connected: connectedIds.has(player.id),
       missingToWin: countMissingToWin(player.card, room.drawnNumbers, room.winPattern),
+      eligible: room.round >= player.eligibleRound,
     }));
 
     const winners = store.listWinners(room.code);
@@ -130,7 +134,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
     }
   }
 
-  function verifyHost(roomCodeRaw: unknown, hostPinRaw: unknown) {
+  function verifyHost(socket: Socket, roomCodeRaw: unknown, hostPinRaw: unknown) {
     if (typeof roomCodeRaw !== 'string') {
       return { ok: false as const, error: 'Código da sala inválido.' };
     }
@@ -138,14 +142,31 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
     if (!room) {
       return { ok: false as const, error: 'Sala não encontrada.' };
     }
+    const guesses = pinGuesses.get(room.code) ?? { failures: 0, lockedUntil: 0 };
+    // Quem já provou o PIN nesta conexão não é travado: o telão continua sorteando durante um ataque
+    if (socket.data.hostOf !== room.code && guesses.lockedUntil > Date.now()) {
+      return { ok: false as const, error: PIN_LOCKED_ERROR };
+    }
     const pin = sanitizePin(hostPinRaw);
     if (!pin || pin !== room.hostPin) {
+      if (++guesses.failures >= 10) {
+        guesses.failures = 0;
+        guesses.lockedUntil = Date.now() + 60_000;
+      }
+      pinGuesses.set(room.code, guesses);
       return { ok: false as const, error: 'PIN do apresentador inválido.' };
     }
+    socket.data.hostOf = room.code;
     return { ok: true as const, room };
   }
 
   io.on('connection', (socket) => {
+    // Todo evento é (payload, ack?): descarta ack que não seja função, senão o processo cai
+    socket.use((packet, next) => {
+      if (packet.length > 2 && typeof packet[2] !== 'function') packet.splice(2);
+      next();
+    });
+
     socket.on(
       'room:create',
       (
@@ -166,6 +187,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         leaveCurrentRooms(socket);
         store.createRoom(code, hostPin, winPattern);
         socket.join(code);
+        socket.data.hostOf = code;
         const snapshot = buildSnapshot(code)!;
 
         ack?.({ ok: true, data: { room: snapshot, hostPin } });
@@ -178,7 +200,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         payload: { roomCode?: string; hostPin?: string } | undefined,
         ack?: (res: ActionResult<RoomSnapshot>) => void,
       ) => {
-        const auth = verifyHost(payload?.roomCode, payload?.hostPin);
+        const auth = verifyHost(socket, payload?.roomCode, payload?.hostPin);
         if (!auth.ok) {
           ack?.({ ok: false, error: auth.error });
           return;
@@ -254,7 +276,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         payload: { roomCode?: string; hostPin?: string } | undefined,
         ack?: (res: ActionResult<BallDrawnPayload>) => void,
       ) => {
-        const auth = verifyHost(payload?.roomCode, payload?.hostPin);
+        const auth = verifyHost(socket, payload?.roomCode, payload?.hostPin);
         if (!auth.ok) {
           ack?.({ ok: false, error: auth.error });
           return;
@@ -304,7 +326,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         payload: { roomCode?: string; hostPin?: string; winPattern?: WinPattern } | undefined,
         ack?: (res: ActionResult<RoomSnapshot>) => void,
       ) => {
-        const auth = verifyHost(payload?.roomCode, payload?.hostPin);
+        const auth = verifyHost(socket, payload?.roomCode, payload?.hostPin);
         if (!auth.ok) {
           ack?.({ ok: false, error: auth.error });
           return;
@@ -329,7 +351,7 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
           | undefined,
         ack?: (res: ActionResult<RoomSnapshot>) => void,
       ) => {
-        const auth = verifyHost(payload?.roomCode, payload?.hostPin);
+        const auth = verifyHost(socket, payload?.roomCode, payload?.hostPin);
         if (!auth.ok) {
           ack?.({ ok: false, error: auth.error });
           return;
@@ -382,6 +404,11 @@ export function attachBingoSocket(io: Server, store: SqliteRoomStore): void {
         const player = store.getPlayerByToken(room.code, token);
         if (!player) {
           ack?.({ ok: false, error: 'Jogador não registrado nesta sala.' });
+          return;
+        }
+
+        if (room.round < player.eligibleRound) {
+          ack?.({ ok: false, error: 'Sua cartela entrou com a rodada em andamento e vale a partir da próxima rodada.' });
           return;
         }
 

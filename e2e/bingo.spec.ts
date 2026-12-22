@@ -284,4 +284,26 @@ test.describe('Brintell Bingo 3D — Frontend E2E', () => {
       await playerContext.close();
     }
   });
+
+  test('leaving and rejoining the same room keeps the same card', async ({ browser, baseURL }) => {
+    const hostContext = await browser.newContext();
+    const playerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const { roomCode } = await createHostRoom(await hostContext.newPage());
+      const playerPage = await playerContext.newPage();
+      const join = async () => {
+        await playerPage.goto(`${baseURL}/?room=${roomCode}`);
+        await playerPage.locator('#join-name').fill('Ana');
+        await playerPage.getByRole('button', { name: 'Receber cartela e entrar' }).click();
+        await expect(playerPage.getByText('Sua cartela')).toBeVisible();
+        return readPlayerCardNumbers(playerPage);
+      };
+      const first = await join();
+      await playerPage.getByRole('button', { name: 'Sair' }).click();
+      expect(await join()).toEqual(first);
+    } finally {
+      await hostContext.close();
+      await playerContext.close();
+    }
+  });
 });
